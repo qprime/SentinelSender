@@ -65,6 +65,21 @@ sentinel-send status
 
 Target GRBL 1.1 protocol baseline. Detect grblHAL features via `$I` and enable when available.
 
+## Skill Routing
+
+Match user intent to the appropriate skill:
+
+| User says... | Use skill |
+|-------------|-----------|
+| Implement, build, fix, refactor, write code | `/engineer` |
+| Debug, investigate, trace, why is this failing | `/debug` |
+| Audit, review architecture, check for problems | `/audit` |
+| Spec, plan, design, draft an issue | `/spec` |
+| Close out, wrap up, commit | `/close-out` |
+| What does X mean, terminology, glossary | `/glossary` |
+| How do I add, extend, new capability | `/extend` |
+| Check invariants, compliance | `/check-invariants` |
+
 ## Invariants (MANDATORY)
 
 Global axioms: [docs/invariants/README.md](docs/invariants/README.md) — must be respected across all subsystems. Before modifying any subsystem, read its invariant file. Use the `/check-invariants` skill for the full subsystem-to-file mapping.
