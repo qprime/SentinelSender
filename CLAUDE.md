@@ -65,6 +65,10 @@ sentinel-send status
 
 Target GRBL 1.1 protocol baseline. Detect grblHAL features via `$I` and enable when available.
 
+## Invariants (MANDATORY)
+
+Global axioms: [docs/invariants/README.md](docs/invariants/README.md) — must be respected across all subsystems. Before modifying any subsystem, read its invariant file. Use the `/check-invariants` skill for the full subsystem-to-file mapping.
+
 ## Don't
 
 - Block the event loop with serial I/O (use `asyncio.to_thread`)
