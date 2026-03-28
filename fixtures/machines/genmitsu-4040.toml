@@ -1,0 +1,38 @@
+[machine]
+id = "genmitsu-4040"
+name = "Genmitsu 4040-Pro"
+controller = "grbl"
+port = "/dev/ttyUSB1"
+baud = 115200
+
+[envelope]
+x_min = 0
+x_max = 400
+y_min = 0
+y_max = 400
+z_min = -80
+z_max = 0
+
+[origin]
+default_corner = "front-left"
+x_offset = 5.0
+y_offset = 5.0
+z_reference = "top-of-stock"
+
+[homing]
+sequence = ["z", "x", "y"]
+restore_g54 = true
+require_probe_if_drift = true
+
+[probing]
+z_probe_available = true
+z_probe_feed = 50
+z_probe_seek = 200
+z_probe_retract = 2.0
+touch_plate_thickness = 0
+
+[features]
+spindle_feedback = false
+coolant = false
+tool_change = false
+laser = true

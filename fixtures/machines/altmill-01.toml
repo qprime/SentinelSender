@@ -1,0 +1,38 @@
+[machine]
+id = "altmill-01"
+name = "AltMill 4x4"
+controller = "grblhal"
+port = "/dev/ttyUSB0"
+baud = 115200
+
+[envelope]
+x_min = 0
+x_max = 1219
+y_min = 0
+y_max = 1219
+z_min = -100
+z_max = 0
+
+[origin]
+default_corner = "front-left"
+x_offset = 10.0
+y_offset = 10.0
+z_reference = "top-of-stock"
+
+[homing]
+sequence = ["z", "x", "y"]
+restore_g54 = true
+require_probe_if_drift = true
+
+[probing]
+z_probe_available = true
+z_probe_feed = 100
+z_probe_seek = 500
+z_probe_retract = 2.0
+touch_plate_thickness = 0
+
+[features]
+spindle_feedback = false
+coolant = false
+tool_change = false
+laser = false
