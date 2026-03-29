@@ -33,3 +33,4 @@ The system must never put the machine in a state the operator cannot recover fro
 | `sentinel/recovery/` | [recovery.md](recovery.md) | RC |
 | All position handling | [coordinates.md](coordinates.md) | CO |
 | `sentinel/power/` | [power.md](power.md) | PW |
+| `grblsim/` | [serial.md](serial.md) | SE (simulator enforces sender-facing invariants) |
