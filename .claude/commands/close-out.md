@@ -17,15 +17,18 @@ Run all verification steps. Do not skip any.
 ```bash
 source .venv/bin/activate
 
-# 1. Full test suite
-python -m pytest tests/ -x
+# 1. Full test suite with coverage
+python -m pytest tests/ -x --cov=sentinel --cov=grblsim --cov-fail-under=35
 
 # 2. Lint
 ruff check src/ tests/
 ruff format --check src/ tests/
+
+# 3. Type check
+mypy src/
 ```
 
-**ALL tests must pass. Zero failures, zero errors, no exceptions.** Do not classify any failure as "pre-existing" or "not part of this change" — if it fails, it blocks the commit. Fix it or raise it to the user. Do not proceed to Phase 2 with any failures.
+**ALL tests must pass. Zero failures, zero errors, no exceptions.** Coverage must not drop below the `--cov-fail-under` threshold. Ratchet this number up as tests are added — never lower it. Do not classify any failure as "pre-existing" or "not part of this change" — if it fails, it blocks the commit. Fix it or raise it to the user. Do not proceed to Phase 2 with any failures.
 
 Report the results: test count, pass/fail. Zero failures required.
 

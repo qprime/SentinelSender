@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from sentinel.power.monitor import PowerMonitor, PowerState
 
 
@@ -7,7 +9,7 @@ class NutPowerMonitor(PowerMonitor):
     def __init__(
         self,
         ups_name: str,
-        on_state_change=None,
+        on_state_change: Callable[[PowerState], None] | None = None,
         critical_threshold_seconds: int = 60,
     ) -> None:
         super().__init__(

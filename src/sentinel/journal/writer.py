@@ -104,7 +104,7 @@ class JournalWriter:
             checkpoints.pop(0).unlink()
 
     @staticmethod
-    def _write_atomic(path: Path, data: dict) -> None:
+    def _write_atomic(path: Path, data: dict[str, object]) -> None:
         tmp = path.with_suffix(".tmp")
         with open(tmp, "w") as f:
             json.dump(data, f, indent=2)
