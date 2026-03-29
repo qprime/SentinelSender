@@ -4,9 +4,9 @@ import re
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
-STATUS_PATTERN = re.compile(r"<(\w+)\|MPos:([^|]+)\|.*?WPos:([^|>]+)")
-
-POSITION_PATTERN = re.compile(r"(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+)")
+STATE_PATTERN = re.compile(r"<(\w+)\|")
+MPOS_PATTERN = re.compile(r"MPos:(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+)")
+WPOS_PATTERN = re.compile(r"WPos:(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+)")
 
 
 @dataclass(frozen=True)
@@ -22,8 +22,8 @@ class Position:
 @dataclass(frozen=True)
 class MachineStatus:
     state: str
-    machine_position: Position
-    work_position: Position
+    machine_position: Position | None = None
+    work_position: Position | None = None
 
 
 @runtime_checkable
@@ -110,16 +110,29 @@ class GrblConnection:
 
     @staticmethod
     def _parse_status(response: str) -> MachineStatus | None:
-        match = STATUS_PATTERN.search(response)
-        if not match:
+        state_match = STATE_PATTERN.search(response)
+        if not state_match:
             return None
-        state = match.group(1)
-        mpos = POSITION_PATTERN.search(match.group(2))
-        wpos = POSITION_PATTERN.search(match.group(3))
-        if not mpos or not wpos:
+
+        mpos_match = MPOS_PATTERN.search(response)
+        wpos_match = WPOS_PATTERN.search(response)
+
+        if mpos_match is None and wpos_match is None:
             return None
+
+        mpos = (
+            Position(float(mpos_match.group(1)), float(mpos_match.group(2)), float(mpos_match.group(3)))
+            if mpos_match
+            else None
+        )
+        wpos = (
+            Position(float(wpos_match.group(1)), float(wpos_match.group(2)), float(wpos_match.group(3)))
+            if wpos_match
+            else None
+        )
+
         return MachineStatus(
-            state=state,
-            machine_position=Position(float(mpos.group(1)), float(mpos.group(2)), float(mpos.group(3))),
-            work_position=Position(float(wpos.group(1)), float(wpos.group(2)), float(wpos.group(3))),
+            state=state_match.group(1),
+            machine_position=mpos,
+            work_position=wpos,
         )

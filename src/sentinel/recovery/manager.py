@@ -50,6 +50,16 @@ class RecoveryManager:
                 position_drift_mm=float("inf"),
             )
 
+        if status.work_position is None:
+            return RecoveryPlan(
+                action=RecoveryAction.RESTART,
+                start_line=0,
+                modal_restoration_commands=[],
+                needs_rehome=True,
+                needs_reprobe=True,
+                position_drift_mm=float("inf"),
+            )
+
         drift = status.work_position.distance_to(checkpoint.work_position)
         needs_rehome = drift > self._tolerance
         needs_reprobe = needs_rehome
