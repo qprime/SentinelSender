@@ -52,3 +52,33 @@ On clear directives with known implementation paths, execute directly.
 
 - Working code — if existing tests fail, diagnose before fixing
 - Clean, minimal diffs that do exactly what was asked
+
+## Post-Implementation Summary
+
+After completing a round of implementation work for a GitHub issue, post an implementation summary as a comment on the issue using `gh issue comment`. Do this automatically — do not wait for the user to ask.
+
+**When to post:** After all changes for the current round are working (tests pass, lint clean). This applies whether or not `/close-out` will be run afterward — the summary captures what was done in this round.
+
+**How to identify the issue:** Extract the issue number from the user's request (e.g., "implement issue #2", "fix #7"). If no issue number is apparent, skip posting — not every change is tied to an issue.
+
+**Format:**
+
+```
+gh issue comment <N> --body "$(cat <<'BODY'
+## Implementation Summary
+
+<1-2 sentence description of what was implemented in this round.>
+
+### Changes
+- Bullet points describing what was added, modified, or fixed
+
+### Test Results
+<N> passed, zero failures
+
+### Notes
+- Any deferred items, known limitations, or follow-up work
+BODY
+)"
+```
+
+Keep it concise — this is a status update, not a design document.
