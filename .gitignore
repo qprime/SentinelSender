@@ -6,4 +6,7 @@ dist/
 build/
 .pytest_cache/
 .ruff_cache/
+.coverage
+htmlcov/
+.mypy_cache/
 src/*.egg-info/
