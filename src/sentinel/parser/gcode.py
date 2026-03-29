@@ -6,7 +6,7 @@ from pathlib import Path
 
 from sentinel.parser.modal_state import ModalState
 
-WORD_PATTERN = re.compile(r"([A-Za-z])(-?\d+\.?\d*)")
+WORD_PATTERN = re.compile(r"([A-Za-z])(-?(?:\d+\.?\d*|\.\d+))")
 
 
 @dataclass(frozen=True)

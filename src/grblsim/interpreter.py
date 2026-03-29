@@ -110,8 +110,8 @@ class _LineBuilder:
 
     def finalize(self, raw: str) -> ParsedLine:
         self.flush_pending()
-        if not self.commands and any(k in AXIS_LETTERS for k in self.pending_params):
-            return ParsedLine(commands=(), raw=raw, error_code=20)
+        if self.pending_params and any(k in AXIS_LETTERS for k in self.pending_params):
+            self.commands.append(Command(code="", params=self.pending_params))
         return ParsedLine(commands=tuple(self.commands), raw=raw)
 
 

@@ -122,3 +122,20 @@ class TestStandaloneParams:
         result = interpret("S18000")
         assert result.error_code is None
         assert result.commands[0] == Command(code="S", params={"S": 18000.0})
+
+
+class TestImplicitMotionMode:
+    def test_bare_axis_words_produce_empty_code_command(self) -> None:
+        result = interpret("X50 Y50")
+        assert result.error_code is None
+        assert len(result.commands) == 1
+        assert result.commands[0].code == ""
+        assert result.commands[0].params == {"X": 50.0, "Y": 50.0}
+
+    def test_bare_axis_with_feed(self) -> None:
+        result = interpret("X10 F500")
+        assert result.error_code is None
+        assert len(result.commands) == 2
+        assert result.commands[0].code == "F"
+        assert result.commands[1].code == ""
+        assert result.commands[1].params == {"X": 10.0}

@@ -254,3 +254,27 @@ class TestSenderIntegration:
                 await asyncio.to_thread(adapter.close)
         finally:
             await server.stop()
+
+
+class TestConnectionRejection:
+    async def test_second_connection_rejected(self) -> None:
+        server, port = await _start_server(report_mode=2)
+        try:
+            adapter1 = TcpSerialAdapter("127.0.0.1", port)
+            try:
+                conn1 = GrblConnection(adapter1)
+                await asyncio.to_thread(conn1.connect)
+
+                adapter2 = TcpSerialAdapter("127.0.0.1", port)
+                try:
+                    line = await asyncio.to_thread(adapter2.readline)
+                    assert b"error" in line.lower()
+                finally:
+                    await asyncio.to_thread(adapter2.close)
+
+                response = await _send_and_read(conn1, "G0 X10")
+                assert response == "ok"
+            finally:
+                await asyncio.to_thread(adapter1.close)
+        finally:
+            await server.stop()

@@ -77,7 +77,12 @@ def _handle_coolant(_ctrl: GrblController, _code: str, _params: dict[str, float]
     return None
 
 
-def _handle_home_move(ctrl: GrblController, _code: str, _params: dict[str, float]) -> int | None:
+def _handle_home_move(ctrl: GrblController, _code: str, params: dict[str, float]) -> int | None:
+    x = params.get("X")
+    y = params.get("Y")
+    z = params.get("Z")
+    if x is not None or y is not None or z is not None:
+        ctrl._position.move_to(x, y, z)
     ctrl._position.home()
     return None
 
@@ -189,6 +194,8 @@ class GrblController:
         self._response_queue.enqueue(Response(ResponseType.OK, "ok"))
 
     def _execute_command(self, code: str, params: dict[str, float]) -> int | None:
+        if code == "":
+            return self._execute_motion(self._modal.motion_mode, params)
         if code in MOTION_CODES:
             return self._execute_motion(code, params)
         handler = _DISPATCH.get(code)
@@ -207,6 +214,12 @@ class GrblController:
         x = params.get("X")
         y = params.get("Y")
         z = params.get("Z")
+
+        if self._modal.distance_mode == "G91":
+            cur = self._position.mpos
+            x = cur.x + x if x is not None else None
+            y = cur.y + y if y is not None else None
+            z = cur.z + z if z is not None else None
 
         has_position = x is not None or y is not None or z is not None
         if has_position and not self._position.move_to(x, y, z):

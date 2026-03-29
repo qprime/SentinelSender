@@ -246,3 +246,78 @@ class TestSoftLimits:
         ctrl.execute(interpret("G0 X200"))
         ctrl.response_queue.drain()
         assert ctrl.position.mpos.x == 50.0
+
+
+class TestIncrementalMode:
+    def test_g91_adds_to_current_position(self) -> None:
+        ctrl = GrblController()
+        ctrl.execute(interpret("G0 X10 Y20"))
+        ctrl.response_queue.drain()
+        ctrl.execute(interpret("G91"))
+        ctrl.response_queue.drain()
+        ctrl.execute(interpret("G0 X5 Y-3"))
+        ctrl.response_queue.drain()
+        assert ctrl.position.mpos.x == 15.0
+        assert ctrl.position.mpos.y == 17.0
+
+    def test_g91_partial_axes(self) -> None:
+        ctrl = GrblController()
+        ctrl.execute(interpret("G0 X10 Y20 Z-5"))
+        ctrl.response_queue.drain()
+        ctrl.execute(interpret("G91"))
+        ctrl.response_queue.drain()
+        ctrl.execute(interpret("G0 Z2"))
+        ctrl.response_queue.drain()
+        assert ctrl.position.mpos.x == 10.0
+        assert ctrl.position.mpos.y == 20.0
+        assert ctrl.position.mpos.z == -3.0
+
+    def test_g90_restores_absolute(self) -> None:
+        ctrl = GrblController()
+        ctrl.execute(interpret("G91"))
+        ctrl.response_queue.drain()
+        ctrl.execute(interpret("G0 X10"))
+        ctrl.response_queue.drain()
+        ctrl.execute(interpret("G90"))
+        ctrl.response_queue.drain()
+        ctrl.execute(interpret("G0 X50"))
+        ctrl.response_queue.drain()
+        assert ctrl.position.mpos.x == 50.0
+
+
+class TestImplicitMotionMode:
+    def test_bare_axis_words_use_modal_motion(self) -> None:
+        ctrl = GrblController()
+        ctrl.execute(interpret("G0 X10"))
+        ctrl.response_queue.drain()
+        ctrl.execute(interpret("X20 Y30"))
+        assert _drain_payloads(ctrl) == ["ok"]
+        assert ctrl.position.mpos.x == 20.0
+        assert ctrl.position.mpos.y == 30.0
+
+    def test_bare_axis_words_use_g1_modal(self) -> None:
+        ctrl = GrblController()
+        ctrl.execute(interpret("G1 X10 F500"))
+        ctrl.response_queue.drain()
+        ctrl.execute(interpret("Y20"))
+        assert _drain_payloads(ctrl) == ["ok"]
+        assert ctrl.modal.motion_mode == "G1"
+        assert ctrl.position.mpos.y == 20.0
+
+
+class TestG28IntermediatePosition:
+    def test_g28_moves_to_intermediate_then_home(self) -> None:
+        ctrl = GrblController()
+        ctrl.execute(interpret("G28 X50 Y50"))
+        ctrl.response_queue.drain()
+        assert ctrl.position.mpos.x == 0.0
+        assert ctrl.position.mpos.y == 0.0
+
+    def test_g28_without_params_goes_directly_home(self) -> None:
+        ctrl = GrblController()
+        ctrl.execute(interpret("G0 X100 Y100"))
+        ctrl.response_queue.drain()
+        ctrl.execute(interpret("G28"))
+        ctrl.response_queue.drain()
+        assert ctrl.position.mpos.x == 0.0
+        assert ctrl.position.mpos.y == 0.0
