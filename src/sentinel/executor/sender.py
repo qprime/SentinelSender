@@ -29,6 +29,9 @@ class Sender:
         self._conn = connection
         self._sm = state_machine
         self._progress = SendProgress(buffer_size=buffer_size)
+        self._lines: list[GCodeLine] = []
+        self._wire_to_file: list[int] = []
+        self._sendable_count: int = 0
 
     @property
     def progress(self) -> SendProgress:
@@ -36,6 +39,8 @@ class Sender:
 
     def prepare(self, lines: list[GCodeLine]) -> None:
         self._lines = lines
+        self._wire_to_file = []
+        self._sendable_count = sum(1 for line in lines if not line.is_comment)
         self._progress.total_lines = len(lines)
         self._progress.lines_sent = 0
         self._progress.lines_acknowledged = 0
@@ -56,6 +61,7 @@ class Sender:
         if len(encoded) > self._conn.buffer_available:
             return None
 
+        self._wire_to_file.append(self._progress.lines_sent)
         self._conn.send_line(line.raw)
         self._progress.lines_sent += 1
         return line
@@ -63,9 +69,10 @@ class Sender:
     def process_response(self) -> str:
         response = self._conn.read_response()
         if response.startswith("ok"):
-            idx = self._progress.lines_acknowledged
-            if idx < len(self._lines):
-                acknowledged_line = self._lines[idx]
+            wire_idx = self._progress.lines_acknowledged
+            if wire_idx < len(self._wire_to_file):
+                file_idx = self._wire_to_file[wire_idx]
+                acknowledged_line = self._lines[file_idx]
                 from sentinel.parser.gcode import update_modal_state
 
                 self._progress.current_modal_state = update_modal_state(
@@ -76,4 +83,4 @@ class Sender:
 
     @property
     def is_complete(self) -> bool:
-        return self._progress.lines_acknowledged >= self._progress.total_lines
+        return self._progress.lines_acknowledged >= self._sendable_count
