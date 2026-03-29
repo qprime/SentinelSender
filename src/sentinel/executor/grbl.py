@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 STATUS_PATTERN = re.compile(r"<(\w+)\|MPos:([^|]+)\|.*?WPos:([^|>]+)")
 
@@ -26,6 +26,7 @@ class MachineStatus:
     work_position: Position
 
 
+@runtime_checkable
 class SerialPort(Protocol):
     def write(self, data: bytes) -> int: ...
     def readline(self) -> bytes: ...

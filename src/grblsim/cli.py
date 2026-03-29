@@ -12,7 +12,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser = subparsers.add_parser("run", help="Start the simulator")
     run_parser.add_argument("--host", default="localhost", help="Bind address")
     run_parser.add_argument("--port", type=int, default=5007, help="TCP port")
-    run_parser.add_argument("--machine", default="generic", help="Machine profile")
+    run_parser.add_argument("--machine", default=None, help="Machine profile")
     run_parser.add_argument("--verbose", action="store_true", help="Verbose output")
 
     return parser

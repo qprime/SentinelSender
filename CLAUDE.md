@@ -88,6 +88,7 @@ GRBL protocol simulator for development and testing. Lives under `src/grblsim/` 
 - **Dependencies:** stdlib only (asyncio) — no Click, no pyserial
 - **Tests:** `tests/test_simulator/` — auto-marked with `@pytest.mark.simulator`
 - **No cross-imports:** enforced by `tests/test_cross_imports.py`
+- **Mutable state exemption:** GA-1 (FROZEN_DATACLASSES) applies to data crossing boundaries — the sender's `ModalState`, `Position`, `MachineStatus`, `Checkpoint`, etc. The simulator's internal controller state (`SimModalState`, `PositionTracker`) is mutable by design. It models a running GRBL firmware instance, not a data record. The `@dataclass` (not `@dataclass(frozen=True)`) usage is intentional and does not violate GA-1.
 
 Run simulator tests only: `pytest -m simulator`
 Run sentinel tests only: `pytest -m "not simulator"`
