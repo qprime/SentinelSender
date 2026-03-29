@@ -21,10 +21,10 @@ Not a mill_ui feature — it consumes G-code that mill_ui (or anything else) pro
 Serial sender with write-ahead log. Three async loops: send, monitor power, poll status. State machine governs transitions. Journal enables recovery.
 
 ```
-G-code file → Parser → Executor → Serial → GRBL controller
-                          ↕            ↕
-                    Journal Writer   Power Monitor
-                          ↕
+G-code file → Parser → Executor → Serial/TCP → GRBL controller
+                          ↕            ↕              ↑
+                    Journal Writer   Power Monitor     |
+                          ↕                      grblsim (dev)
                     Recovery Manager
 ```
 
@@ -79,6 +79,29 @@ Match user intent to the appropriate skill:
 | What does X mean, terminology, glossary | `/glossary` |
 | How do I add, extend, new capability | `/extend` |
 | Check invariants, compliance | `/check-invariants` |
+
+## grblsim (Co-located Package)
+
+GRBL protocol simulator for development and testing. Lives under `src/grblsim/` — shares no code with sentinel. Communication is TCP byte-stream only.
+
+- **CLI:** `grblsim run --host localhost --port 5007`
+- **Dependencies:** stdlib only (asyncio) — no Click, no pyserial
+- **Tests:** `tests/test_simulator/` — auto-marked with `@pytest.mark.simulator`
+- **No cross-imports:** enforced by `tests/test_cross_imports.py`
+
+Run simulator tests only: `pytest -m simulator`
+Run sentinel tests only: `pytest -m "not simulator"`
+
+### Extraction Checklist (future repo split)
+
+- [ ] Create new repo with its own `pyproject.toml`
+- [ ] `mv src/grblsim/` to new repo's `src/`
+- [ ] `mv tests/test_simulator/` to new repo's `tests/`
+- [ ] Remove `grblsim` entry point and `sim` extras from sentinel's `pyproject.toml`
+- [ ] Remove `simulator` pytest marker from sentinel's `pyproject.toml`
+- [ ] Remove cross-import test from sentinel repo
+- [ ] Remove grblsim section from sentinel's CLAUDE.md
+- [ ] Verify: no code changes in either package
 
 ## Invariants (MANDATORY)
 
