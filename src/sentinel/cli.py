@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+import argparse
 import asyncio
+import sys
 from dataclasses import replace
 from pathlib import Path
-
-import click
 
 from sentinel.config import Config, ConnectionConfig, load_config
 from sentinel.executor.grbl import GrblConnection
@@ -25,68 +25,100 @@ def _build_connection(config: Config, port: str | None, baud: int | None) -> Grb
     return GrblConnection(ser)
 
 
-@click.group()
-def main() -> None:
-    pass
-
-
-@main.command()
-@click.argument("gcode_file", type=click.Path(exists=True))
-@click.option("--port", default=None, help="Serial port or tcp:host:port")
-@click.option("--baud", default=None, type=int, help="Baud rate")
-@click.option("--machine", default=None, help="Machine profile ID")
-def run(gcode_file: str, port: str | None, baud: int | None, machine: str | None) -> None:
+def _cmd_run(args: argparse.Namespace) -> None:
     config = load_config()
-    if machine:
+    if args.machine:
         from sentinel.machine.profile import load_profile
 
-        profile = load_profile(machine)
+        profile = load_profile(args.machine)
         config = replace(config, connection=ConnectionConfig(port=profile.port, baud=profile.baud))
 
-    connection = _build_connection(config, port, baud)
+    connection = _build_connection(config, args.port, args.baud)
     job = StreamingJob(
         connection=connection,
-        gcode_path=Path(gcode_file),
+        gcode_path=Path(args.gcode_file),
         config=config,
         journal_dir=config.journal.directory,
     )
 
     result = asyncio.run(job.run())
 
-    click.echo(f"Job {result.job_id}")
-    click.echo(f"  Lines sent: {result.lines_sent}")
-    click.echo(f"  Lines acknowledged: {result.lines_acknowledged}")
-    click.echo(f"  Completed: {result.completed}")
-    click.echo(f"  Final state: {result.final_state.value}")
+    print(f"Job {result.job_id}")
+    print(f"  Lines sent: {result.lines_sent}")
+    print(f"  Lines acknowledged: {result.lines_acknowledged}")
+    print(f"  Completed: {result.completed}")
+    print(f"  Final state: {result.final_state.value}")
     if result.error:
-        click.echo(f"  Error: {result.error}")
+        print(f"  Error: {result.error}")
 
 
-@main.command()
-def pause() -> None:
-    click.echo("Pause not yet implemented")
+def _cmd_pause(args: argparse.Namespace) -> None:
+    print("Pause not yet implemented")
 
 
-@main.command()
-def resume() -> None:
-    click.echo("Resume not yet implemented")
+def _cmd_resume(args: argparse.Namespace) -> None:
+    print("Resume not yet implemented")
 
 
-@main.command()
-def checkpoints() -> None:
-    click.echo("Checkpoints not yet implemented")
+def _cmd_checkpoints(args: argparse.Namespace) -> None:
+    print("Checkpoints not yet implemented")
 
 
-@main.command()
-@click.argument("checkpoint_id")
-@click.option("--rewind", default=0, help="Lines to rewind before checkpoint")
-def recover(checkpoint_id: str, rewind: int) -> None:
-    click.echo(f"Recovery not yet implemented: {checkpoint_id}")
+def _cmd_recover(args: argparse.Namespace) -> None:
+    print(f"Recovery not yet implemented: {args.checkpoint_id}")
 
 
-@main.command()
-def status() -> None:
-    click.echo("Status not yet implemented")
+def _cmd_status(args: argparse.Namespace) -> None:
+    print("Status not yet implemented")
+
+
+def _existing_file(value: str) -> str:
+    if not Path(value).exists():
+        raise argparse.ArgumentTypeError(f"file not found: {value}")
+    return value
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="sentinel-send", description="Reliable G-code sender with checkpoint/resume")
+
+    sub = parser.add_subparsers(dest="command")
+
+    run_p = sub.add_parser("run", help="Stream a G-code file to the controller")
+    run_p.add_argument("gcode_file", type=_existing_file, help="Path to G-code file")
+    run_p.add_argument("--port", default=None, help="Serial port or tcp:host:port")
+    run_p.add_argument("--baud", default=None, type=int, help="Baud rate")
+    run_p.add_argument("--machine", default=None, help="Machine profile ID")
+    run_p.set_defaults(func=_cmd_run)
+
+    pause_p = sub.add_parser("pause", help="Pause the current job")
+    pause_p.set_defaults(func=_cmd_pause)
+
+    resume_p = sub.add_parser("resume", help="Resume a paused job")
+    resume_p.set_defaults(func=_cmd_resume)
+
+    checkpoints_p = sub.add_parser("checkpoints", help="List checkpoints")
+    checkpoints_p.set_defaults(func=_cmd_checkpoints)
+
+    recover_p = sub.add_parser("recover", help="Recover from a checkpoint")
+    recover_p.add_argument("checkpoint_id", type=str, help="Checkpoint ID to recover from")
+    recover_p.add_argument("--rewind", default=0, type=int, help="Lines to rewind before checkpoint")
+    recover_p.set_defaults(func=_cmd_recover)
+
+    status_p = sub.add_parser("status", help="Show current status")
+    status_p.set_defaults(func=_cmd_status)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+
+    if not hasattr(args, "func"):
+        parser.print_help()
+        sys.exit(1)
+
+    args.func(args)
 
 
 if __name__ == "__main__":

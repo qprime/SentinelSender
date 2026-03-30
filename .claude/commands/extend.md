@@ -69,14 +69,14 @@ description: Step-by-step patterns for extending the system — adding controlle
 **When:** New operator-facing command (e.g., `sentinel-send probe`, `sentinel-send config`).
 
 **Steps:**
-1. Add Click command function in `sentinel/cli.py`
+1. Add argparse subparser and handler function in `sentinel/cli.py`
 2. Wire to appropriate subsystem
 3. Add integration test if it touches hardware
 
 **Files to modify:**
 - `sentinel/cli.py`
 
-**Test location:** `tests/` (CLI tests via Click's `CliRunner`)
+**Test location:** `tests/` (CLI tests call `main(argv=[...])` directly)
 
 ---
 
