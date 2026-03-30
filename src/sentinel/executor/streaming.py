@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sentinel.config import Config
-from sentinel.executor.grbl import GrblConnection, MachineStatus, Position
+from sentinel.executor.grbl import GrblConnection, MachineStatus
 from sentinel.executor.sender import Sender
 from sentinel.executor.state_machine import ExecutorState, StateMachine
 from sentinel.journal.writer import JournalWriter
@@ -18,8 +18,6 @@ from sentinel.parser.gcode import parse_file
 from sentinel.power.monitor import PowerMonitor, PowerState
 
 logger = logging.getLogger(__name__)
-
-ZERO_POSITION = Position(0.0, 0.0, 0.0)
 
 
 def file_sha256(path: Path) -> str:
@@ -60,6 +58,8 @@ class StreamingJob:
 
         self._serial_lock = threading.Lock()
         self._pause_event = threading.Event()
+        self._shutdown_event = threading.Event()
+        self._send_loop_done = threading.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._last_status: MachineStatus | None = None
         self._error: str | None = None
@@ -148,11 +148,16 @@ class StreamingJob:
         with self._serial_lock:
             self._conn.feed_hold()
 
+        hold_status = None
         for _ in range(40):
             await asyncio.sleep(0.05)
             status = await asyncio.to_thread(self._query_status_locked)
-            if status and status.state in ("Hold", "Idle"):
+            if status and status.state in ("Hold:0", "Idle"):
+                hold_status = status
                 break
+
+        if hold_status:
+            self._last_status = hold_status
 
         self._sm.transition(ExecutorState.PAUSED)
         self._write_checkpoint("pause")
@@ -162,22 +167,25 @@ class StreamingJob:
         checkpoint_interval = self._config.journal.checkpoint_interval
         acks_since_checkpoint = 0
 
-        while not self._sender.is_complete:
-            if self._pause_event.wait(timeout=0):
-                return
+        try:
+            while not self._sender.is_complete:
+                if self._pause_event.wait(timeout=0) or self._shutdown_event.is_set():
+                    return
 
-            with self._serial_lock:
-                sent = self._sender.send_next()
-                if sent is not None and not sent.is_comment:
-                    response = self._sender.process_response()
-                    if response.startswith("error"):
-                        self._error = response
-                        return
-                    acks_since_checkpoint += 1
+                with self._serial_lock:
+                    sent = self._sender.send_next()
+                    if sent is not None and not sent.is_comment:
+                        response = self._sender.process_response()
+                        if response.startswith("error"):
+                            self._error = response
+                            return
+                        acks_since_checkpoint += 1
 
-            if acks_since_checkpoint >= checkpoint_interval:
-                self._write_checkpoint("checkpoint")
-                acks_since_checkpoint = 0
+                if acks_since_checkpoint >= checkpoint_interval:
+                    self._write_checkpoint("checkpoint")
+                    acks_since_checkpoint = 0
+        finally:
+            self._send_loop_done.set()
 
     async def _status_loop(self) -> None:
         while True:
@@ -190,32 +198,108 @@ class StreamingJob:
         with self._serial_lock:
             return self._conn.query_status()
 
-    async def _power_loop(self) -> None:
-        monitor = PowerMonitor(
+    def _create_power_monitor(self) -> PowerMonitor:
+        threshold = self._config.power.critical_threshold_seconds
+        if self._config.power.monitor_type == "nut":
+            from sentinel.power.nut import NutPowerMonitor
+
+            return NutPowerMonitor(
+                ups_name=self._config.power.nut_ups_name,
+                on_state_change=self._on_power_change,
+                critical_threshold_seconds=threshold,
+            )
+        return PowerMonitor(
             on_state_change=self._on_power_change,
-            critical_threshold_seconds=self._config.power.critical_threshold_seconds,
+            critical_threshold_seconds=threshold,
         )
+
+    async def _power_loop(self) -> None:
+        monitor = self._create_power_monitor()
         await monitor.poll()
 
     def _on_power_change(self, state: PowerState) -> None:
+        logger.info("Power state: %s", state.value)
         if state == PowerState.CRITICAL:
-            logger.warning("Power CRITICAL — initiating pause")
+            logger.warning("Power CRITICAL — initiating emergency shutdown")
             if self._loop:
-                self._loop.call_soon_threadsafe(asyncio.ensure_future, self.pause())
+                self._loop.call_soon_threadsafe(
+                    asyncio.ensure_future,
+                    self._emergency_shutdown(),
+                )
         elif state == PowerState.WARNING:
             logger.warning("Power WARNING")
+            self._journal_power_event("power_warning")
+        elif state == PowerState.RESTORED:
+            logger.info("Power RESTORED")
+            self._journal_power_event("power_restored")
+
+    def _journal_power_event(self, event: str) -> None:
+        if self._sender and self._sm.is_running:
+            self._write_checkpoint(event)
+
+    async def _emergency_shutdown(self) -> None:
+        if not self._sm.is_running:
+            return
+
+        self._shutdown_event.set()
+        self._conn.feed_hold()
+
+        hold_status = None
+        for _ in range(40):
+            await asyncio.sleep(0.05)
+            status = await asyncio.to_thread(self._query_status_locked)
+            if status and status.state in ("Hold:0", "Idle"):
+                hold_status = status
+                break
+
+        if hold_status:
+            self._last_status = hold_status
+
+        self._sm.transition(ExecutorState.PAUSED)
+        self._write_checkpoint("power_critical")
+
+        await asyncio.to_thread(self._send_loop_done.wait, 2.0)
+
+        safe_z = self._config.safety.safe_z_height
+        try:
+            self._conn.resume()
+            await self._wait_for_state("Idle", "Run")
+
+            with self._serial_lock:
+                self._conn.send_line(f"G0 Z{safe_z}")
+                self._conn.read_response()
+            await self._wait_for_state("Idle")
+        except Exception:
+            logger.warning("Safe Z retract failed — skipping")
+
+        try:
+            with self._serial_lock:
+                self._conn.send_line("M5")
+                self._conn.read_response()
+        except Exception:
+            logger.warning("Spindle off failed")
+
+        logger.info("Emergency shutdown complete — exiting")
+        import sys
+
+        sys.exit(1)
+
+    async def _wait_for_state(self, *targets: str) -> None:
+        for _ in range(80):
+            await asyncio.sleep(0.05)
+            status = await asyncio.to_thread(self._query_status_locked)
+            if status and status.state in targets:
+                return
 
     def _write_checkpoint(self, event: str) -> None:
         assert self._sender is not None
         progress = self._sender.progress
 
         status = self._last_status
-        mpos = status.machine_position if status and status.machine_position else ZERO_POSITION
-        wpos = status.work_position if status and status.work_position else ZERO_POSITION
+        mpos = status.machine_position if status else None
+        wpos = status.work_position if status else None
 
-        file_line = progress.lines_sent - 1
-        if file_line < 0:
-            file_line = 0
+        file_line = self._sender.last_acknowledged_file_line
 
         self._journal.write_checkpoint(
             job_id=self._job_id,

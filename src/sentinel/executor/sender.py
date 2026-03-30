@@ -82,5 +82,12 @@ class Sender:
         return response
 
     @property
+    def last_acknowledged_file_line(self) -> int:
+        wire_idx = self._progress.lines_acknowledged - 1
+        if wire_idx < 0 or wire_idx >= len(self._wire_to_file):
+            return 0
+        return self._wire_to_file[wire_idx]
+
+    @property
     def is_complete(self) -> bool:
         return self._progress.lines_acknowledged >= self._sendable_count

@@ -50,7 +50,7 @@ class RecoveryManager:
                 position_drift_mm=float("inf"),
             )
 
-        if status.work_position is None:
+        if status.work_position is None or checkpoint.work_position is None:
             return RecoveryPlan(
                 action=RecoveryAction.RESTART,
                 start_line=0,
@@ -74,6 +74,7 @@ class RecoveryManager:
         )
 
     def prepare_resume(self, checkpoint: LoadedCheckpoint) -> list[str]:
+        assert checkpoint.work_position is not None
         commands: list[str] = []
         commands.append(f"G0 Z{self._safe_z}")
         commands.extend(checkpoint.modal_state.restoration_commands())

@@ -12,27 +12,31 @@ from sentinel.parser.modal_state import ModalState
 class LoadedCheckpoint:
     job_id: str
     line_number: int
-    machine_position: Position
-    work_position: Position
+    machine_position: Position | None
+    work_position: Position | None
     modal_state: ModalState
     buffer_state: list[str]
     event: str
     timestamp: str
 
 
+def _load_position(raw: dict[str, float] | None) -> Position | None:
+    if raw is None:
+        return None
+    return Position(x=raw["x"], y=raw["y"], z=raw["z"])
+
+
 def load_checkpoint(path: Path) -> LoadedCheckpoint:
     with open(path) as f:
         data = json.load(f)
 
-    mpos = data["machine_position"]
-    wpos = data["work_position"]
     modal = data["modal_state"]
 
     return LoadedCheckpoint(
         job_id=data["job_id"],
         line_number=data["line_number"],
-        machine_position=Position(x=mpos["x"], y=mpos["y"], z=mpos["z"]),
-        work_position=Position(x=wpos["x"], y=wpos["y"], z=wpos["z"]),
+        machine_position=_load_position(data["machine_position"]),
+        work_position=_load_position(data["work_position"]),
         modal_state=ModalState(
             motion_mode=modal.get("motion_mode", "G0"),
             coordinate_system=modal.get("coordinate_system", "G54"),

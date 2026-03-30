@@ -57,3 +57,27 @@ class TestParseStatus:
         status = GrblConnection._parse_status(response)
         assert status is not None
         assert status.state == "Alarm"
+
+    def test_hold_substate_zero(self) -> None:
+        response = "<Hold:0|MPos:0.000,0.000,0.000|Bf:15,128>"
+        status = GrblConnection._parse_status(response)
+        assert status is not None
+        assert status.state == "Hold:0"
+
+    def test_hold_substate_one(self) -> None:
+        response = "<Hold:1|MPos:0.000,0.000,0.000|Bf:15,128>"
+        status = GrblConnection._parse_status(response)
+        assert status is not None
+        assert status.state == "Hold:1"
+
+    def test_door_substate(self) -> None:
+        response = "<Door:0|MPos:0.000,0.000,0.000|Bf:15,128>"
+        status = GrblConnection._parse_status(response)
+        assert status is not None
+        assert status.state == "Door:0"
+
+    def test_state_without_substate_still_works(self) -> None:
+        response = "<Run|MPos:0.000,0.000,0.000|Bf:15,128>"
+        status = GrblConnection._parse_status(response)
+        assert status is not None
+        assert status.state == "Run"

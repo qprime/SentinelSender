@@ -16,8 +16,8 @@ class Checkpoint:
     timestamp: str
     job_id: str
     line_number: int
-    machine_position: dict[str, float]
-    work_position: dict[str, float]
+    machine_position: dict[str, float] | None
+    work_position: dict[str, float] | None
     modal_state: dict[str, object]
     buffer_state: list[str]
     event: str
@@ -32,6 +32,12 @@ class JobMetadata:
     started_at: str = ""
     status: str = "idle"
     last_checkpoint: str = ""
+
+
+def _pos_dict(pos: Position | None) -> dict[str, float] | None:
+    if pos is None:
+        return None
+    return {"x": pos.x, "y": pos.y, "z": pos.z}
 
 
 class JournalWriter:
@@ -60,8 +66,8 @@ class JournalWriter:
         self,
         job_id: str,
         line_number: int,
-        machine_position: Position,
-        work_position: Position,
+        machine_position: Position | None,
+        work_position: Position | None,
         modal_state: ModalState,
         buffer_state: list[str],
         event: str = "checkpoint",
@@ -71,8 +77,8 @@ class JournalWriter:
             timestamp=datetime.now(UTC).isoformat(),
             job_id=job_id,
             line_number=line_number,
-            machine_position={"x": machine_position.x, "y": machine_position.y, "z": machine_position.z},
-            work_position={"x": work_position.x, "y": work_position.y, "z": work_position.z},
+            machine_position=_pos_dict(machine_position),
+            work_position=_pos_dict(work_position),
             modal_state=asdict(modal_state),
             buffer_state=buffer_state,
             event=event,

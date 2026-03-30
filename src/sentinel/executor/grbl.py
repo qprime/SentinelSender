@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
-STATE_PATTERN = re.compile(r"<(\w+)\|")
+STATE_PATTERN = re.compile(r"<(\w+(?::\d+)?)\|")
 MPOS_PATTERN = re.compile(r"MPos:(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+)")
 WPOS_PATTERN = re.compile(r"WPos:(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+)")
 

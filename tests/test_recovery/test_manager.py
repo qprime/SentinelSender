@@ -13,8 +13,8 @@ _DEFAULT_MPOS = Position(60.0, 70.0, -3.0)
 
 
 def _make_checkpoint(
-    wpos: Position = _DEFAULT_WPOS,
-    mpos: Position = _DEFAULT_MPOS,
+    wpos: Position | None = _DEFAULT_WPOS,
+    mpos: Position | None = _DEFAULT_MPOS,
 ) -> LoadedCheckpoint:
     return LoadedCheckpoint(
         job_id="test-job",
@@ -82,3 +82,16 @@ class TestAssessBothPositions:
         plan = manager.assess(_make_checkpoint())
         assert plan.action == RecoveryAction.RESUME_FROM_CHECKPOINT
         assert plan.position_drift_mm == 0.0
+
+
+class TestAssessNullCheckpointPosition:
+    def test_null_checkpoint_wpos_forces_restart(self) -> None:
+        status = MachineStatus(
+            state="Idle",
+            work_position=Position(10.0, 20.0, -3.0),
+        )
+        manager = _make_manager(status)
+        plan = manager.assess(_make_checkpoint(wpos=None))
+        assert plan.action == RecoveryAction.RESTART
+        assert plan.needs_rehome
+        assert plan.position_drift_mm == float("inf")

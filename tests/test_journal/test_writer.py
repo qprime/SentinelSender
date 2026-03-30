@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import json
+from pathlib import Path
 
 from sentinel.executor.grbl import Position
 from sentinel.journal.writer import JournalWriter
@@ -6,7 +9,7 @@ from sentinel.parser.modal_state import ModalState
 
 
 class TestJournalWriter:
-    def test_start_job(self, tmp_path):
+    def test_start_job(self, tmp_path: Path) -> None:
         writer = JournalWriter(tmp_path)
         job_id = writer.start_job("/path/to/file.nc", "sha256:abc", 1000)
         job_dir = tmp_path / job_id
@@ -16,7 +19,7 @@ class TestJournalWriter:
         assert meta["total_lines"] == 1000
         assert meta["status"] == "running"
 
-    def test_write_checkpoint(self, tmp_path):
+    def test_write_checkpoint(self, tmp_path: Path) -> None:
         writer = JournalWriter(tmp_path)
         job_id = writer.start_job("/path/to/file.nc", "sha256:abc", 1000)
 
@@ -34,7 +37,7 @@ class TestJournalWriter:
         assert data["line_number"] == 50
         assert data["work_position"]["x"] == 50.0
 
-    def test_latest_symlink(self, tmp_path):
+    def test_latest_symlink(self, tmp_path: Path) -> None:
         writer = JournalWriter(tmp_path)
         job_id = writer.start_job("/path/to/file.nc", "sha256:abc", 1000)
         pos = Position(0, 0, 0)
@@ -48,7 +51,7 @@ class TestJournalWriter:
         data = json.loads(latest.read_text())
         assert data["line_number"] == 100
 
-    def test_rotation(self, tmp_path):
+    def test_rotation(self, tmp_path: Path) -> None:
         writer = JournalWriter(tmp_path, max_checkpoints=3)
         job_id = writer.start_job("/path/to/file.nc", "sha256:abc", 1000)
         pos = Position(0, 0, 0)
@@ -60,3 +63,20 @@ class TestJournalWriter:
         job_dir = tmp_path / job_id
         checkpoints = sorted(f for f in job_dir.glob("checkpoint_*.json") if f.name != "checkpoint_latest.json")
         assert len(checkpoints) == 3
+
+    def test_checkpoint_with_none_position(self, tmp_path: Path) -> None:
+        writer = JournalWriter(tmp_path)
+        job_id = writer.start_job("/path/to/file.nc", "sha256:abc", 1000)
+
+        path = writer.write_checkpoint(
+            job_id=job_id,
+            line_number=10,
+            machine_position=None,
+            work_position=None,
+            modal_state=ModalState(),
+            buffer_state=[],
+            event="checkpoint",
+        )
+        data = json.loads(path.read_text())
+        assert data["machine_position"] is None
+        assert data["work_position"] is None

@@ -15,7 +15,7 @@ Every checkpoint must capture the full modal state at the checkpointed line: mot
 Checkpoint rotation (deleting old checkpoints to stay within `max_checkpoints`) must never delete the checkpoint that `checkpoint_latest.json` points to. Rotation deletes oldest first.
 
 ## JN-5: POSITION_PAIR
-Every checkpoint must record both machine position (MPos) and work position (WPos) as reported by the controller at checkpoint time. Storing only one makes G54 restoration ambiguous after re-homing.
+Every checkpoint must record both machine position (MPos) and work position (WPos) as reported by the controller at checkpoint time. Storing only one makes G54 restoration ambiguous after re-homing. When the controller has not reported position data (e.g., no status query completed before the checkpoint), both fields must be explicitly null — never a fabricated zero position. Recovery must treat null positions as unknown and force a restart (RC-1).
 
 ## JN-6: BUFFER_SNAPSHOT
 Every checkpoint must include the last N acknowledged lines (configurable, default 100). This buffer enables the operator to review what was recently cut and choose a rewind point on recovery.

@@ -164,6 +164,29 @@ class TestSenderAckMapping:
 
         assert sender.progress.acknowledged_buffer == ["G21", "G90", "G0 X0 Y0"]
 
+    def test_last_acknowledged_file_line_with_comments(self) -> None:
+        sender, port = _make_sender()
+        lines = [
+            parse_line(0, "(header comment)"),
+            parse_line(1, "G21"),
+            parse_line(2, "(setup comment)"),
+            parse_line(3, "G90"),
+            parse_line(4, "G0 X10"),
+        ]
+        sender.prepare(lines)
+        _send_all(sender)
+
+        assert sender.last_acknowledged_file_line == 0
+
+        _ack(sender, port)
+        assert sender.last_acknowledged_file_line == 1
+
+        _ack(sender, port)
+        assert sender.last_acknowledged_file_line == 3
+
+        _ack(sender, port)
+        assert sender.last_acknowledged_file_line == 4
+
     def test_sample_nc_ack_drift(self, sample_gcode: Path) -> None:
         sender, port = _make_sender()
         lines = parse_file(sample_gcode)

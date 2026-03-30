@@ -40,4 +40,4 @@ class NutPowerMonitor(PowerMonitor):
         except ImportError:
             return PowerState.NORMAL
         except Exception:
-            return self._current_state
+            return PowerState.NORMAL
