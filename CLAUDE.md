@@ -116,3 +116,4 @@ Global axioms: [docs/invariants/README.md](docs/invariants/README.md) — must b
 - Resume without operator confirmation
 - Assume machine position after power loss
 - Add comments to code
+- Modify code without explicit user approval — describe the proposed change, explain why, and offer the option to file a GitHub issue instead
