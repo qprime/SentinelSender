@@ -73,7 +73,8 @@ Match user intent to the appropriate skill:
 |-------------|-----------|
 | Implement, build, fix, refactor, write code | `/engineer` |
 | Debug, investigate, trace, why is this failing | `/debug` |
-| Audit, review architecture, check for problems | `/audit` |
+| Review code, review issue #N, review these files | `/review` |
+| Audit architecture, check for design problems | `/audit` |
 | Spec, plan, design, draft an issue | `/spec` |
 | Close out, wrap up, commit | `/close-out` |
 | What does X mean, terminology, glossary | `/glossary` |
