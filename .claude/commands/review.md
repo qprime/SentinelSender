@@ -49,6 +49,7 @@ For GitHub issues (open or closed): use `git log --all --grep="closes #N\|Closes
 
 ## Don't
 
+- Run tests — a review evaluates code as written, not whether CI passes. Only run tests if explicitly asked.
 - Make any code changes
 - Suggest rewrites of working code
 - Bikeshed naming or style
@@ -98,16 +99,38 @@ Bullet list of downstream effects, if any. Which subsystems, consumers, or outpu
 
 ## GitHub Issue Comment
 
-If the review is associated with a GitHub issue (issue number known from arguments or conversation context), post a summary comment to the issue after presenting the review to the user:
+If the review is associated with a GitHub issue (issue number known from arguments or conversation context):
 
-```bash
-gh issue comment <number> --body "## Code & Architectural Review
+1. Draft the comment using the format below
+2. Present the draft to the user for approval before posting
+3. Post with `gh issue comment` after approval
 
-<verdict>
+**Format:**
+
+```markdown
+## Code & Architectural Review
+
+**Scope:** <what was reviewed — e.g. "Local diff for #141: N files across generators/, resolution/">
+
+<summary — the 1-2 sentence overview>
+
+**Verdict:** <verdict line>
+
+<details><summary>Findings</summary>
 
 <findings table>
 
-<system impact bullets, if any>"
+</details>
+
+<details><summary>Invariant Compliance</summary>
+
+<invariant compliance table>
+
+</details>
+
+### System Impact
+
+<system impact bullets, if any>
 ```
 
 If no issue is in context, skip this step.
