@@ -11,8 +11,19 @@ PLANE_CODES = frozenset({"G17", "G18", "G19"})
 UNIT_CODES = frozenset({"G20", "G21"})
 WCS_CODES = frozenset({"G54", "G55", "G56", "G57", "G58", "G59"})
 DISTANCE_CODES = frozenset({"G90", "G91"})
+FEED_RATE_MODE_CODES = frozenset({"G93", "G94"})
+DWELL_CODES = frozenset({"G4"})
 MISC_G_CODES = frozenset({"G28"})
-SUPPORTED_G = MOTION_CODES | PLANE_CODES | UNIT_CODES | WCS_CODES | DISTANCE_CODES | MISC_G_CODES
+SUPPORTED_G = (
+    MOTION_CODES
+    | PLANE_CODES
+    | UNIT_CODES
+    | WCS_CODES
+    | DISTANCE_CODES
+    | FEED_RATE_MODE_CODES
+    | DWELL_CODES
+    | MISC_G_CODES
+)
 
 M_PROGRAM_CODES = frozenset({"M0", "M2", "M30"})
 M_SPINDLE_CODES = frozenset({"M3", "M4", "M5"})
@@ -20,7 +31,7 @@ M_COOLANT_CODES = frozenset({"M7", "M8", "M9"})
 SUPPORTED_M = M_PROGRAM_CODES | M_SPINDLE_CODES | M_COOLANT_CODES
 
 AXIS_LETTERS = frozenset("XYZIJKR")
-PARAM_LETTERS = frozenset("FS")
+PARAM_LETTERS = frozenset("FSP")
 
 SYSTEM_COMMANDS = frozenset({"$X", "$H", "$$", "$I"})
 

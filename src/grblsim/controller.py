@@ -77,6 +77,14 @@ def _handle_coolant(_ctrl: GrblController, _code: str, _params: dict[str, float]
     return None
 
 
+def _handle_dwell(_ctrl: GrblController, _code: str, _params: dict[str, float]) -> int | None:
+    return None
+
+
+def _handle_feed_rate_mode(_ctrl: GrblController, _code: str, _params: dict[str, float]) -> int | None:
+    return None
+
+
 def _handle_home_move(ctrl: GrblController, _code: str, params: dict[str, float]) -> int | None:
     x = params.get("X")
     y = params.get("Y")
@@ -129,6 +137,9 @@ def _build_dispatch() -> dict[str, _CommandHandler]:
         table[code] = _handle_program_end
     for code in _COOLANT_CODES:
         table[code] = _handle_coolant
+    table["G4"] = _handle_dwell
+    table["G93"] = _handle_feed_rate_mode
+    table["G94"] = _handle_feed_rate_mode
     table["G28"] = _handle_home_move
     table["F"] = _handle_feed
     table["S"] = _handle_spindle_speed
