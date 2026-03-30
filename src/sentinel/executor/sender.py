@@ -89,5 +89,9 @@ class Sender:
         return self._wire_to_file[wire_idx]
 
     @property
+    def sendable_count(self) -> int:
+        return self._sendable_count
+
+    @property
     def is_complete(self) -> bool:
         return self._progress.lines_acknowledged >= self._sendable_count

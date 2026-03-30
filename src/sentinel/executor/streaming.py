@@ -4,12 +4,22 @@ import asyncio
 import contextlib
 import hashlib
 import logging
+import re
 import signal
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 from sentinel.config import Config
+from sentinel.display import (
+    CheckpointEvent,
+    CompleteEvent,
+    Display,
+    NullDisplay,
+    PositionEvent,
+    PowerEvent,
+    ProgressEvent,
+)
 from sentinel.executor.grbl import GrblConnection, MachineStatus
 from sentinel.executor.sender import Sender
 from sentinel.executor.state_machine import ExecutorState, StateMachine
@@ -18,6 +28,10 @@ from sentinel.parser.gcode import parse_file
 from sentinel.power.monitor import PowerMonitor, PowerState
 
 logger = logging.getLogger(__name__)
+
+OPERATION_LABEL_PATTERN = re.compile(r"^\(([a-zA-Z][a-zA-Z0-9_]*)\)$")
+
+_NULL_DISPLAY = NullDisplay()
 
 
 def file_sha256(path: Path) -> str:
@@ -45,11 +59,13 @@ class StreamingJob:
         gcode_path: Path,
         config: Config,
         journal_dir: Path,
+        display: Display = _NULL_DISPLAY,
     ) -> None:
         self._conn = connection
         self._gcode_path = gcode_path
         self._config = config
         self._journal_dir = journal_dir
+        self._display: Display = display
 
         self._sm = StateMachine()
         self._sender: Sender | None = None
@@ -57,12 +73,17 @@ class StreamingJob:
         self._job_id: str = ""
 
         self._serial_lock = threading.Lock()
+        self._display_lock = threading.Lock()
         self._pause_event = threading.Event()
         self._shutdown_event = threading.Event()
         self._send_loop_done = threading.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._last_status: MachineStatus | None = None
         self._error: str | None = None
+
+        self._pending_progress: ProgressEvent | None = None
+        self._pending_labels: list[str] = []
+        self._pending_checkpoints: list[CheckpointEvent] = []
 
     @property
     def last_status(self) -> MachineStatus | None:
@@ -118,22 +139,38 @@ class StreamingJob:
             with contextlib.suppress(asyncio.CancelledError):
                 await power_task
 
-        completed = self._sender.is_complete
-        if completed:
-            self._sm.transition(ExecutorState.STOPPING)
-            self._sm.transition(ExecutorState.STOPPED)
-            self._journal.complete_job(self._job_id)
-        elif self._pause_event.is_set() and self._sm.is_running:
-            await self._do_pause()
+            self._drain_pending_display_events()
 
-        return JobResult(
-            job_id=self._job_id,
-            lines_sent=self._sender.progress.lines_sent,
-            lines_acknowledged=self._sender.progress.lines_acknowledged,
-            completed=completed,
-            final_state=self._sm.state,
-            error=self._error,
-        )
+            completed = self._sender.is_complete
+            if completed:
+                self._sm.transition(ExecutorState.STOPPING)
+                self._sm.transition(ExecutorState.STOPPED)
+                self._journal.complete_job(self._job_id)
+            elif self._pause_event.is_set() and self._sm.is_running:
+                await self._do_pause()
+
+            result = JobResult(
+                job_id=self._job_id,
+                lines_sent=self._sender.progress.lines_sent,
+                lines_acknowledged=self._sender.progress.lines_acknowledged,
+                completed=completed,
+                final_state=self._sm.state,
+                error=self._error,
+            )
+
+            self._display.on_complete(
+                CompleteEvent(
+                    job_id=result.job_id,
+                    lines_sent=result.lines_sent,
+                    lines_acked=result.lines_acknowledged,
+                    completed=result.completed,
+                    final_state=self._sm.state.value,
+                    error=result.error,
+                )
+            )
+            self._display.close()
+
+        return result
 
     async def pause(self) -> None:
         if not self._sm.is_running:
@@ -160,7 +197,14 @@ class StreamingJob:
             self._last_status = hold_status
 
         self._sm.transition(ExecutorState.PAUSED)
-        self._write_checkpoint("pause")
+        checkpoint_path = self._write_checkpoint("pause")
+        self._display.on_checkpoint(
+            CheckpointEvent(
+                path=str(checkpoint_path),
+                line_number=self._sender.last_acknowledged_file_line if self._sender else 0,
+                event="pause",
+            )
+        )
 
     def _send_loop(self) -> None:
         assert self._sender is not None
@@ -181,8 +225,36 @@ class StreamingJob:
                             return
                         acks_since_checkpoint += 1
 
+                if sent is not None and sent.is_comment:
+                    match = OPERATION_LABEL_PATTERN.match(sent.raw)
+                    if match:
+                        with self._display_lock:
+                            self._pending_labels.append(match.group(1))
+
+                if sent is not None:
+                    with self._display_lock:
+                        progress = self._sender.progress
+                        modal = progress.current_modal_state
+                        self._pending_progress = ProgressEvent(
+                            lines_sent=progress.lines_sent,
+                            total_lines=self._sender.sendable_count,
+                            lines_acked=progress.lines_acknowledged,
+                            feed_rate=modal.feed_rate,
+                            spindle_speed=modal.spindle_speed,
+                            spindle_state=modal.spindle_state,
+                        )
+
                 if acks_since_checkpoint >= checkpoint_interval:
-                    self._write_checkpoint("checkpoint")
+                    checkpoint_path = self._write_checkpoint("checkpoint")
+                    file_line = self._sender.last_acknowledged_file_line
+                    with self._display_lock:
+                        self._pending_checkpoints.append(
+                            CheckpointEvent(
+                                path=str(checkpoint_path),
+                                line_number=file_line,
+                                event="checkpoint",
+                            )
+                        )
                     acks_since_checkpoint = 0
         finally:
             self._send_loop_done.set()
@@ -192,7 +264,54 @@ class StreamingJob:
             status = await asyncio.to_thread(self._query_status_locked)
             if status:
                 self._last_status = status
+
+            with self._display_lock:
+                progress_event = self._pending_progress
+                labels = list(self._pending_labels)
+                self._pending_labels.clear()
+                checkpoints = list(self._pending_checkpoints)
+                self._pending_checkpoints.clear()
+
+            if progress_event:
+                self._display.on_progress(progress_event)
+
+            if status:
+                mpos = status.machine_position
+                wpos = status.work_position
+                self._display.on_position(
+                    PositionEvent(
+                        state=status.state,
+                        work_x=wpos.x if wpos else None,
+                        work_y=wpos.y if wpos else None,
+                        work_z=wpos.z if wpos else None,
+                        machine_x=mpos.x if mpos else None,
+                        machine_y=mpos.y if mpos else None,
+                        machine_z=mpos.z if mpos else None,
+                    )
+                )
+
+            for label in labels:
+                self._display.on_operation(label)
+
+            for ckpt in checkpoints:
+                self._display.on_checkpoint(ckpt)
+
             await asyncio.sleep(0.25)
+
+    def _drain_pending_display_events(self) -> None:
+        with self._display_lock:
+            progress_event = self._pending_progress
+            labels = list(self._pending_labels)
+            self._pending_labels.clear()
+            checkpoints = list(self._pending_checkpoints)
+            self._pending_checkpoints.clear()
+
+        if progress_event:
+            self._display.on_progress(progress_event)
+        for label in labels:
+            self._display.on_operation(label)
+        for ckpt in checkpoints:
+            self._display.on_checkpoint(ckpt)
 
     def _query_status_locked(self) -> MachineStatus | None:
         with self._serial_lock:
@@ -219,6 +338,7 @@ class StreamingJob:
 
     def _on_power_change(self, state: PowerState) -> None:
         logger.info("Power state: %s", state.value)
+        self._display.on_power(PowerEvent(state=state.value))
         if state == PowerState.CRITICAL:
             logger.warning("Power CRITICAL — initiating emergency shutdown")
             if self._loop:
@@ -235,7 +355,14 @@ class StreamingJob:
 
     def _journal_power_event(self, event: str) -> None:
         if self._sender and self._sm.is_running:
-            self._write_checkpoint(event)
+            checkpoint_path = self._write_checkpoint(event)
+            self._display.on_checkpoint(
+                CheckpointEvent(
+                    path=str(checkpoint_path),
+                    line_number=self._sender.last_acknowledged_file_line,
+                    event=event,
+                )
+            )
 
     async def _emergency_shutdown(self) -> None:
         if not self._sm.is_running:
@@ -256,7 +383,14 @@ class StreamingJob:
             self._last_status = hold_status
 
         self._sm.transition(ExecutorState.PAUSED)
-        self._write_checkpoint("power_critical")
+        checkpoint_path = self._write_checkpoint("power_critical")
+        self._display.on_checkpoint(
+            CheckpointEvent(
+                path=str(checkpoint_path),
+                line_number=self._sender.last_acknowledged_file_line if self._sender else 0,
+                event="power_critical",
+            )
+        )
 
         await asyncio.to_thread(self._send_loop_done.wait, 2.0)
 
@@ -291,7 +425,7 @@ class StreamingJob:
             if status and status.state in targets:
                 return
 
-    def _write_checkpoint(self, event: str) -> None:
+    def _write_checkpoint(self, event: str) -> Path:
         assert self._sender is not None
         progress = self._sender.progress
 
@@ -301,7 +435,7 @@ class StreamingJob:
 
         file_line = self._sender.last_acknowledged_file_line
 
-        self._journal.write_checkpoint(
+        return self._journal.write_checkpoint(
             job_id=self._job_id,
             line_number=file_line,
             machine_position=mpos,

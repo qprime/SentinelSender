@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 
 from sentinel.power.monitor import PowerMonitor, PowerState
@@ -20,10 +21,7 @@ class NutPowerMonitor(PowerMonitor):
 
     async def _check_power(self) -> PowerState:
         try:
-            from nut2 import PyNUTClient
-
-            client = PyNUTClient()
-            ups_vars = client.list_vars(self._ups_name)
+            ups_vars = await asyncio.to_thread(self._query_nut)
 
             status = ups_vars.get("ups.status", "OL")
             if "OL" in status:
@@ -41,3 +39,10 @@ class NutPowerMonitor(PowerMonitor):
             return PowerState.NORMAL
         except Exception:
             return PowerState.NORMAL
+
+    def _query_nut(self) -> dict[str, str]:
+        from nut2 import PyNUTClient
+
+        client = PyNUTClient()
+        result: dict[str, str] = client.list_vars(self._ups_name)
+        return result

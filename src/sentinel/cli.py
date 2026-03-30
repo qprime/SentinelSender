@@ -34,22 +34,36 @@ def _cmd_run(args: argparse.Namespace) -> None:
         config = replace(config, connection=ConnectionConfig(port=profile.port, baud=profile.baud))
 
     connection = _build_connection(config, args.port, args.baud)
-    job = StreamingJob(
-        connection=connection,
-        gcode_path=Path(args.gcode_file),
-        config=config,
-        journal_dir=config.journal.directory,
-    )
+    gcode_path = Path(args.gcode_file)
+
+    if args.quiet:
+        job = StreamingJob(
+            connection=connection,
+            gcode_path=gcode_path,
+            config=config,
+            journal_dir=config.journal.directory,
+        )
+    else:
+        from sentinel.tui import TerminalDisplay
+
+        job = StreamingJob(
+            connection=connection,
+            gcode_path=gcode_path,
+            config=config,
+            journal_dir=config.journal.directory,
+            display=TerminalDisplay(filename=gcode_path.name),
+        )
 
     result = asyncio.run(job.run())
 
-    print(f"Job {result.job_id}")
-    print(f"  Lines sent: {result.lines_sent}")
-    print(f"  Lines acknowledged: {result.lines_acknowledged}")
-    print(f"  Completed: {result.completed}")
-    print(f"  Final state: {result.final_state.value}")
-    if result.error:
-        print(f"  Error: {result.error}")
+    if args.quiet:
+        print(f"Job {result.job_id}")
+        print(f"  Lines sent: {result.lines_sent}")
+        print(f"  Lines acknowledged: {result.lines_acknowledged}")
+        print(f"  Completed: {result.completed}")
+        print(f"  Final state: {result.final_state.value}")
+        if result.error:
+            print(f"  Error: {result.error}")
 
 
 def _cmd_pause(args: argparse.Namespace) -> None:
@@ -88,6 +102,7 @@ def _build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--port", default=None, help="Serial port or tcp:host:port")
     run_p.add_argument("--baud", default=None, type=int, help="Baud rate")
     run_p.add_argument("--machine", default=None, help="Machine profile ID")
+    run_p.add_argument("--quiet", "-q", action="store_true", help="Suppress live display")
     run_p.set_defaults(func=_cmd_run)
 
     pause_p = sub.add_parser("pause", help="Pause the current job")

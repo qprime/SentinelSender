@@ -7,6 +7,7 @@ from typing import Protocol, runtime_checkable
 STATE_PATTERN = re.compile(r"<(\w+(?::\d+)?)\|")
 MPOS_PATTERN = re.compile(r"MPos:(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+)")
 WPOS_PATTERN = re.compile(r"WPos:(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+)")
+WCO_PATTERN = re.compile(r"WCO:(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+\.\d+)")
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class GrblConnection:
         self._port = port
         self._buffer_used = 0
         self._pending_lines: list[str] = []
+        self._last_wco: Position | None = None
 
     def connect(self) -> str:
         self._port.write(b"\r\n\r\n")
@@ -108,8 +110,7 @@ class GrblConnection:
                 break
         return "\n".join(lines)
 
-    @staticmethod
-    def _parse_status(response: str) -> MachineStatus | None:
+    def _parse_status(self, response: str) -> MachineStatus | None:
         state_match = STATE_PATTERN.search(response)
         if not state_match:
             return None
@@ -119,6 +120,14 @@ class GrblConnection:
 
         if mpos_match is None and wpos_match is None:
             return None
+
+        wco_match = WCO_PATTERN.search(response)
+        if wco_match:
+            self._last_wco = Position(
+                float(wco_match.group(1)),
+                float(wco_match.group(2)),
+                float(wco_match.group(3)),
+            )
 
         mpos = (
             Position(float(mpos_match.group(1)), float(mpos_match.group(2)), float(mpos_match.group(3)))
@@ -130,6 +139,13 @@ class GrblConnection:
             if wpos_match
             else None
         )
+
+        if wpos is None and mpos is not None and self._last_wco is not None:
+            wpos = Position(
+                mpos.x - self._last_wco.x,
+                mpos.y - self._last_wco.y,
+                mpos.z - self._last_wco.z,
+            )
 
         return MachineStatus(
             state=state_match.group(1),
