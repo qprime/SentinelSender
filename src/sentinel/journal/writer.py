@@ -97,6 +97,12 @@ class JournalWriter:
 
         return filepath
 
+    def complete_job(self, job_id: str) -> None:
+        if self._metadata and self._metadata.job_id == job_id:
+            self._metadata.status = "completed"
+            job_dir = self._journal_dir / job_id
+            self._write_atomic(job_dir / "job.json", self._metadata.__dict__)
+
     def _rotate_checkpoints(self, job_dir: Path) -> None:
         checkpoints = sorted(job_dir.glob("checkpoint_*.json"))
         checkpoints = [c for c in checkpoints if c.name != "checkpoint_latest.json"]

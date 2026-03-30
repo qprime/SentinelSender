@@ -1,40 +1,15 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
 from pathlib import Path
 
-import pytest
-
-from grblsim.server import SimulatorServer
 from sentinel.executor.grbl import GrblConnection, MachineStatus
 from sentinel.executor.state_machine import StateMachine
 from sentinel.executor.sender import Sender
 from sentinel.executor.transport import TcpSerialAdapter
 from sentinel.parser.gcode import parse_file
 
-
-async def _start_server(report_mode: int = 2) -> tuple[SimulatorServer, int]:
-    server = SimulatorServer(host="127.0.0.1", port=0, report_mode=report_mode)
-    await server.start()
-    assert server._server is not None
-    port: int = server._server.sockets[0].getsockname()[1]
-    return server, port
-
-
-@pytest.fixture
-async def simulator_port() -> AsyncGenerator[int]:
-    server, port = await _start_server(report_mode=2)
-    yield port
-    await server.stop()
-
-
-@pytest.fixture
-async def grbl(simulator_port: int) -> AsyncGenerator[GrblConnection]:
-    adapter = TcpSerialAdapter("127.0.0.1", simulator_port)
-    conn = GrblConnection(adapter)
-    yield conn
-    await asyncio.to_thread(adapter.close)
+from tests.conftest import start_simulator as _start_server
 
 
 async def _connect(grbl: GrblConnection) -> str:
