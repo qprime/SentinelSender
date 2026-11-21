@@ -13,8 +13,9 @@ rewind and soft-resume execution are not wired. No sensor-acquisition subsystem
 is part of this sender.
 
 See the [C++ migration plan](docs/cpp-migration.md) and
-[draft parent/child issues](docs/cpp-migration-issue-drafts.md). The migration is
-currently in planning; no C++ runtime has been implemented. Existing Python
+[approved issue specifications](docs/cpp-migration-issue-drafts.md). The migration is
+tracked by [parent issue #14](https://github.com/qprime/SentinelSender/issues/14)
+and stage issues #15–#22; no C++ runtime has been implemented. Existing Python
 installation examples below remain the prototype workflow.
 
 Repository work goes directly to `main`; branches and PRs require an explicit

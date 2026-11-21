@@ -1,7 +1,8 @@
 # SentinelSender — C++ migration plan
 
-Status: researched plan and draft issues for owner review, 2026-11-21.
-No C++ implementation or issue creation is included in this planning change.
+Status: plan approved and GitHub issues posted on 2026-11-21.
+Track the conversion in [parent issue #14](https://github.com/qprime/SentinelSender/issues/14).
+Implementation has not started; this update publishes planning and tracking only.
 
 ## Product target
 
@@ -125,16 +126,16 @@ supervised hardware tests. Do not preserve known Python bugs as parity targets.
 
 Each stage includes its implementation, tests, and documentation.
 
-| Stage | Deliverable | Depends on |
-|---|---|---|
-| M1 | Accepted contracts, invariant corrections, compatibility and complete feature matrix | Owner review |
-| M2 | C++20 build, pinned dependencies, CTest and test harness | M1 |
-| M3 | Correct single-owner GRBL session, serial/TCP and connection state | M2 |
-| M4 | Job engine, validated configuration, durable compatible journals | M3 |
-| M5 | Persistent Pi service, thin CLI, machine verbs and structured results | M3–M4; existing #12 |
-| M6 | UPS/NUT monitoring and verified power-event handling | M3–M5 |
-| M7 | Full recovery, rewind and soft-resume execution | M4–M6; existing #8/#9 |
-| M8 | Pi/hardware validation, compatibility, complete cutover and Python cleanup | M1–M7; existing #13 |
+| Stage | Deliverable | Depends on | Issue |
+|---|---|---|---|
+| M1 | Accepted contracts, invariant corrections, compatibility and complete feature matrix | Owner review | [#15](https://github.com/qprime/SentinelSender/issues/15) |
+| M2 | C++20 build, pinned dependencies, CTest and test harness | M1 | [#16](https://github.com/qprime/SentinelSender/issues/16) |
+| M3 | Correct single-owner GRBL session, serial/TCP and connection state | M2 | [#17](https://github.com/qprime/SentinelSender/issues/17) |
+| M4 | Job engine, validated configuration, durable compatible journals | M3 | [#18](https://github.com/qprime/SentinelSender/issues/18) |
+| M5 | Persistent Pi service, thin CLI, machine verbs and structured results | M3–M4; existing #12 | [#19](https://github.com/qprime/SentinelSender/issues/19) |
+| M6 | UPS/NUT monitoring and verified power-event handling | M3–M5 | [#20](https://github.com/qprime/SentinelSender/issues/20) |
+| M7 | Full recovery, rewind and soft-resume execution | M4–M6; existing #8/#9 | [#21](https://github.com/qprime/SentinelSender/issues/21) |
+| M8 | Pi/hardware validation, compatibility, complete cutover and Python cleanup | M1–M7; existing #13 | [#22](https://github.com/qprime/SentinelSender/issues/22) |
 
 A successful pen square is an intermediate milestone. It does not finish the
 conversion while recovery, rewind, power behavior, or soft resume are placeholders.
@@ -202,7 +203,8 @@ make the stalled coverage visible rather than claiming an all-green baseline.
 - [Linux fsync semantics](https://man7.org/linux/man-pages/man2/fsync.2.html):
   durable publication requires attention to directory metadata as well as files.
 
-See [draft parent and child issues](cpp-migration-issue-drafts.md) for concrete
-scope, file changes, dependencies, and named acceptance tests. The repository's
-[spec workflow](../.claude/commands/spec.md) requires owner review before those
-drafts are posted as GitHub issues.
+See the [approved issue specifications](cpp-migration-issue-drafts.md) for concrete
+scope, file changes, dependencies, and named acceptance tests. Owner review under
+the repository's [spec workflow](../.claude/commands/spec.md) is complete. The parent
+links all eight stage issues; each stage links its prerequisites and related
+existing work. GitHub issues are the current progress tracker.

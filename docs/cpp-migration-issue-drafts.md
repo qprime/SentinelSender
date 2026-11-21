@@ -1,10 +1,34 @@
-# C++ migration — draft parent and child issues
+# C++ migration — approved issue specifications
 
-Status: researched drafts for owner review; no issues have been posted by this planning task.
-The repository's [spec workflow](../.claude/commands/spec.md) requires presenting drafts
-before issue creation. Existing #8, #9, #12, and #13 remain unchanged.
+Approved and posted on 2026-11-21. Track progress in [parent #14](https://github.com/qprime/SentinelSender/issues/14). Implementation has not started.
+This file preserves the approved specifications; GitHub issues track current progress.
+Existing #8, #9, #12, and #13 remain linked work and were not closed or replaced.
 
-## Parent: Convert SentinelSender to C++ with complete power recovery and rewind
+| Stage | Issue |
+|---|---|
+| M1 | [#15: Define the C++ migration contract and reconcile execution invariants](https://github.com/qprime/SentinelSender/issues/15) |
+| M2 | [#16: Add the C++20 build, test harness, and migration scaffolding](https://github.com/qprime/SentinelSender/issues/16) |
+| M3 | [#17: Implement a single-owner GRBL session with correct asynchronous I/O](https://github.com/qprime/SentinelSender/issues/17) |
+| M4 | [#18: Port job execution, configuration, and durable journaling to C++](https://github.com/qprime/SentinelSender/issues/18) |
+| M5 | [#19: Expose the C++ machine service and command CLI](https://github.com/qprime/SentinelSender/issues/19) |
+| M6 | [#20: Implement C++ UPS monitoring and verified power-event handling](https://github.com/qprime/SentinelSender/issues/20) |
+| M7 | [#21: Complete C++ recovery, rewind, and soft-resume execution](https://github.com/qprime/SentinelSender/issues/21) |
+| M8 | [#22: Validate the Pi deployment and cut over the complete Sender to C++](https://github.com/qprime/SentinelSender/issues/22) |
+
+# Parent #14: Convert SentinelSender to C++ with complete power recovery and rewind
+
+Approved and posted on 2026-11-21. Implementation has not started. Work directly on main; do not create branches or pull requests.
+
+## Migration stages
+
+- [ ] #15 — M1: Define the C++ migration contract and reconcile execution invariants
+- [ ] #16 — M2: Add the C++20 build, test harness, and migration scaffolding
+- [ ] #17 — M3: Implement a single-owner GRBL session with correct asynchronous I/O
+- [ ] #18 — M4: Port job execution, configuration, and durable journaling to C++
+- [ ] #19 — M5: Expose the C++ machine service and command CLI
+- [ ] #20 — M6: Implement C++ UPS monitoring and verified power-event handling
+- [ ] #21 — M7: Complete C++ recovery, rewind, and soft-resume execution
+- [ ] #22 — M8: Validate the Pi deployment and cut over the complete Sender to C++
 
 ## Summary
 
@@ -50,11 +74,16 @@ Do not remove the power or recovery subsystem, port known protocol/recovery bugs
 
 ## Dependencies
 
-Use existing #8 file identity, #9 soft resume, #12 machine verbs, and #13 simulator extraction as linked work. They are not automatically closed or superseded. Child tickets below are drafts awaiting the repository's required specification review.
+Use existing #8 file identity, #9 soft resume, #12 machine verbs, and #13 simulator extraction as linked work. They are not automatically closed or superseded. The parent and stage issues were approved after specification review. Existing related issues remain linked work.
 
 ---
 
-# M1: Define the C++ migration contract and reconcile execution invariants
+# M1 / #15: Define the C++ migration contract and reconcile execution invariants
+
+Parent: #14
+Stage: M1
+Prerequisites: none; first implementation stage after this planning task.
+Related existing work: #8, #9, #12, #13.
 
 ## Summary
 
@@ -106,7 +135,11 @@ First migration implementation ticket. Existing #8, #9, #12, and #13 remain open
 
 ---
 
-# M2: Add the C++20 build, test harness, and migration scaffolding
+# M2 / #16: Add the C++20 build, test harness, and migration scaffolding
+
+Parent: #14
+Stage: M2
+Prerequisites: #15.
 
 ## Summary
 
@@ -159,7 +192,12 @@ M1. The Asio/Catch2/CMake references are linked in the parent migration plan; de
 
 ---
 
-# M3: Implement a single-owner GRBL session with correct asynchronous I/O
+# M3 / #17: Implement a single-owner GRBL session with correct asynchronous I/O
+
+Parent: #14
+Stage: M3
+Prerequisites: #15, #16.
+Related existing work: #13.
 
 ## Summary
 
@@ -212,7 +250,11 @@ M1–M2. Coordinate simulator extraction through existing #13; do not require si
 
 ---
 
-# M4: Port job execution, configuration, and durable journaling to C++
+# M4 / #18: Port job execution, configuration, and durable journaling to C++
+
+Parent: #14
+Stage: M4
+Prerequisites: #17.
 
 ## Summary
 
@@ -265,7 +307,12 @@ M3. Coordinate the journal boundary with tennecnc-platform's existing sentinel_j
 
 ---
 
-# M5: Expose the C++ machine service and command CLI
+# M5 / #19: Expose the C++ machine service and command CLI
+
+Parent: #14
+Stage: M5
+Prerequisites: #17, #18.
+Related existing work: #12.
 
 ## Summary
 
@@ -319,7 +366,11 @@ M3–M4; reuse existing #12 instead of creating a competing machine-verb feature
 
 ---
 
-# M6: Implement C++ UPS monitoring and verified power-event handling
+# M6 / #20: Implement C++ UPS monitoring and verified power-event handling
+
+Parent: #14
+Stage: M6
+Prerequisites: #15, #17, #18, #19.
 
 ## Summary
 
@@ -371,7 +422,12 @@ M1 and M3–M5. NUT support is part of final conversion acceptance, even if opti
 
 ---
 
-# M7: Complete C++ recovery, rewind, and soft-resume execution
+# M7 / #21: Complete C++ recovery, rewind, and soft-resume execution
+
+Parent: #14
+Stage: M7
+Prerequisites: #17, #18, #19, #20.
+Related existing work: #8, #9.
 
 ## Summary
 
@@ -425,7 +481,12 @@ M3–M6 and reconciled M1 contracts. Do not close #8 or #9 merely because a C++ 
 
 ---
 
-# M8: Validate the Pi deployment and cut over the complete Sender to C++
+# M8 / #22: Validate the Pi deployment and cut over the complete Sender to C++
+
+Parent: #14
+Stage: M8
+Prerequisites: #15, #16, #17, #18, #19, #20, #21.
+Related existing work: #13.
 
 ## Summary
 
