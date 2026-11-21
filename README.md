@@ -69,19 +69,23 @@ A persistent service owns the controller connection and coordinates machine comm
 
 ### Checkpoint Recovery
 
-- Inspect an interrupted job and produce a recovery assessment before moving the machine.
-- Verify the G-code file against its recorded identity and check controller readiness, position confidence, coordinates, and modal state.
-- Guide the operator through any necessary homing, probing, offset verification, or setup correction.
-- Present the proposed recovery sequence for operator approval.
-- Restore required coordinate and modal context, reposition safely, and obtain separate authorization for spindle restart and warm-up.
-- Resume from a verified recovery point with a recorded result.
+SentinelSender uses the same recovery workflow after a power interruption, operator stop, physical E-stop, controller alarm, or reset:
+
+1. **Assess the interruption.** Inspect the journal, verify the G-code file, and determine which controller state and execution progress can be trusted.
+2. **Reestablish coordinates.** Rehome if machine position is uncertain. Restore or verify work offsets before positioning the tool.
+3. **Verify Z.** Use trustworthy saved references when available. A permanently mounted Z tool setter can provide an additional measurement, but Z probing is optional, including after a power interruption. Require operator verification when Z cannot otherwise be established reliably.
+4. **Select a recovery point.** Choose an earlier checkpoint whose associated motion is known to have completed, with a configurable replay margin.
+5. **Reposition.** With the machine setup verified, raise Z to a safe clearance height, traverse directly to the checkpoint's XY position, and approach the previously machined Z position under controlled motion.
+6. **Resume cutting.** Restore modal context, obtain operator authorization for spindle startup and warm-up, replay the selected completed toolpath, and continue into the unfinished portion of the job.
+
+Recovery produces an inspectable plan for operator approval before executing machine movement. The selected point, verification steps, and execution outcome are recorded.
 
 ### Rewind and Soft Resume
 
-- Select an earlier point in a job to re-cut material when recovery requires backing up.
-- Reconstruct the program state at the selected rewind point rather than assuming the previous modal state still applies.
-- Re-enter the cut at a configurable reduced feed rate for a defined distance.
-- Restore the programmed feed rate after the soft-resume interval.
+- Rewind execution to an earlier confirmed-completed point without retracing the whole job from its beginning.
+- Reconstruct the G-code modal state at that point, including units, offsets, distance mode, spindle settings, and feed rate.
+- Replay a configurable amount of previously completed toolpath before reaching uncut material.
+- Optionally use a reduced feed rate during re-entry for a configured distance, then restore the programmed feed rate.
 
 ### Commands, Status, and Integration
 
