@@ -2,24 +2,21 @@
 
 ## Implementation status and C++ migration
 
-The feature descriptions below define the intended product, including UPS/power
-handling, checkpoint recovery, rewind, and soft resume. Those requirements remain
-in scope for the C++ conversion.
+The C++ target is a Raspberry Pi machine service and CLI with job execution,
+journaling, UPS monitoring, power-event handling, checkpoint recovery, rewind,
+and soft resume. All these subsystems will be implemented in C++.
 
-The current implementation is an early Python prototype: job streaming, journaling,
-power-monitor plumbing, recovery-planning helpers, and terminal display exist.
-The pause/resume/status/checkpoints/recover CLI commands are still placeholders;
-rewind and soft-resume execution are not wired. No sensor-acquisition subsystem
-is part of this sender.
+The current implementation is a Python prototype with job streaming, journaling,
+power-monitor plumbing, recovery-planning helpers, and terminal display.
+The pause/resume/status/checkpoints/recover CLI commands are placeholders;
+rewind and soft-resume execution are pending. The installation and development
+commands below describe that prototype.
 
-See the [C++ migration plan](docs/cpp-migration.md) and
-[approved issue specifications](docs/cpp-migration-issue-drafts.md). The migration is
-tracked by [parent issue #14](https://github.com/qprime/SentinelSender/issues/14)
-and stage issues #15–#22; no C++ runtime has been implemented. Existing Python
-installation examples below remain the prototype workflow.
-
-Repository work goes directly to `main`; branches and PRs require an explicit
-owner request.
+The [migration plan](docs/cpp-migration.md) and
+[issue index](docs/cpp-migration-issue-drafts.md) track the conversion under
+[parent issue #14](https://github.com/qprime/SentinelSender/issues/14).
+[Policy compiler adoption #23](https://github.com/qprime/SentinelSender/issues/23) establishes generation/review
+artifacts before the C++ build scaffold.
 
 Reliable G-code sender with checkpoint/resume for CNC power flicker recovery.
 

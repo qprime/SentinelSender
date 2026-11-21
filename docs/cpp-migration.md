@@ -1,96 +1,26 @@
-# SentinelSender — C++ migration plan
+# SentinelSender C++ migration
 
-Status: plan approved and GitHub issues posted on 2026-11-21.
-Track the conversion in [parent issue #14](https://github.com/qprime/SentinelSender/issues/14).
-Implementation has not started; this update publishes planning and tracking only.
+Track implementation in [#14](https://github.com/qprime/SentinelSender/issues/14). The repository currently contains
+the Python prototype; the following work delivers the C++ implementation.
 
-## Product target
+## Product
 
-The README's intended product remains the target. Convert the implementation
-language and complete its unfinished behavior; do not reduce scope to a basic
-G-code streamer.
+Implement a C++20 machine service and CLI for the Raspberry Pi with:
 
-Required at final cutover:
+- GRBL/grblHAL communication over serial and TCP, with capability reporting.
+- Job execution, machine commands, status, progress, alarms, and structured results.
+- Validated configuration, machine profiles, and durable execution journals.
+- C++ NUT/UPS monitoring and controlled power-event interruption.
+- C++ checkpoint recovery with file/position verification, operator approval,
+  supported retract/repositioning, spindle authorization, and warm-up.
+- C++ rewind with state reconstructed at the selected target.
+- C++ reduced-feed soft resume and restoration of programmed feed.
+- Run identifiers and events for Sentinel Live and Sentinel Sensor.
 
-- GRBL serial/TCP communication and capability reporting.
-- Job execution, controller state, progress, alarms, and a usable command CLI.
-- Durable execution journals and checkpoint selection.
-- UPS/NUT monitoring and defined power-event interruption behavior.
-- Position/file-verified, operator-approved recovery with supported retract,
-  repositioning, explicit spindle authorization, and warm-up.
-- Rewind with reconstructed state at the selected target.
-- Reduced-feed soft resume and restoration of programmed feed.
-- A persistent machine service on the Pi with a thin CLI, passive display/event
-  boundary, and stable execution results for Sentinel Live.
+The deployed Sender service and CLI use C++. The external simulator and policy
+compiler are development tools.
 
-Vibration/camera/audio acquisition, Sensor adapters, analysis, and fleet/business
-coordination are outside Sender. UPS handling remains part of Sender's job-control
-responsibility; it is not removed with sensor collection.
-
-Use the existing name SentinelSender and CLI name sentinel-send unless the owner
-separately requests a rename.
-
-## What exists at the audited baseline
-
-Source revision: [9d4268d](https://github.com/qprime/SentinelSender/tree/9d4268d6680985d7068b12c12bad395df8bca0a5).
-Approximately 1,900 sender Python source lines, excluding the co-located simulator.
-
-| Area | Current implementation |
-|---|---|
-| Job run | CLI wired to StreamingJob; serial and TCP transports |
-| Models/configuration | G-code/modal helpers, TOML configuration and machine profiles |
-| Journals | JSON job metadata, numbered checkpoints, latest symlink, rotation |
-| Power | Generic monitor, NUT adapter, async loop and critical-power path |
-| Recovery | Drift assessment and resume-command planning helpers |
-| Rewind | CLI option parsed; no rewind execution |
-| Soft resume | Configuration stored; no reduced-feed execution |
-| Controls | pause/resume/status/checkpoints/recover CLI commands are stubs |
-| Display | Passive event interface plus terminal renderer |
-| Sensors | No vibration, camera, audio, or accelerometer acquisition found in sender source |
-| grblHAL | README describes feature discovery; production sender has no implemented $I discovery path |
-
-Power/recovery are real project requirements, even where the prototype is
-incomplete. Feature descriptions in the README should be read as the intended
-product, not proof of a completed hardware demonstration.
-
-## Audit findings the C++ design must address
-
-1. **One reader must own the controller stream.** grbl.py:70–80 has independent
-   response and status reads. A fake-wire reproduction showed query_status
-   consuming an ok while pending_count remained one.
-2. **Accepted is different from physically complete.** sender.py:95–97 checks
-   acknowledged-line count. A reproduction marked a one-line program complete
-   after ok without querying controller state.
-3. **Hold and timeout are explicit outcomes.** streaming.py:181 can transition
-   PAUSED without confirming a stopped hold; _wait_for_state at line 421 returns
-   silently on timeout.
-4. **Power retract needs a validated queue/state sequence.** streaming.py:367
-   resumes after hold before appending G0 Z. This can release queued cutting.
-   Keep the retract feature, but define and test supported safe behavior.
-5. **Recovery planning must not cause unexpected motion/spindle start.**
-   recovery/manager.py:76 emits G0 before restoring units/distance/WCS; modal
-   restoration may include M3/M4. File identity, rewind, and soft resume remain
-   unwired.
-6. **A checkpoint needs coherent execution meaning.** current snapshots combine
-   accepted progress with separately observed position. Periodic progress records
-   are not automatically exact resume points. Define resume eligibility and
-   reconstruct context at a rewind target.
-7. **Durability includes metadata publication.** journal/writer.py:118 flushes
-   the file but not its parent directory; latest-symlink replacement is
-   unlink/create. Specify supported filesystem guarantees and fault-test the
-   publication order.
-8. **Reconcile the specifications too.** CO-2 incorrectly says MPos changes with
-   work offsets. Amend contradictory invariant text explicitly, preserve IDs,
-   and map each accepted rule to tests.
-
-These are design/reproduction findings, not a claim that every failure has
-been exercised on real hardware.
-
-## Recommended architecture and migration method
-
-Stage a C++ implementation alongside the Python prototype in this same
-repository, working directly on main. Keep Python runnable until final acceptance.
-Use separate executable names during development to prevent accidental cutover.
+## Architecture
 
 ```text
 CLI / Sentinel Live
@@ -99,112 +29,161 @@ CLI / Sentinel Live
         |
 C++ machine service
         |
-core: command validation / jobs / journal / power / recovery
+commands / jobs / journal / power / recovery
         |
 single-owner GRBL session
         |
 USB serial or TCP controller
 ```
 
-One asynchronous session owns all controller reads and writes. Typed events
-separate acknowledgments, status, alarms, and connection changes. Blocking disk
-or UPS operations do not run on the controller executor. The CLI and display
-consume stable results/events rather than reaching into protocol internals.
+One asynchronous session owns controller reads and writes. Its decoder routes
+acknowledgments, status, alarms, and connection events. Storage and UPS queries
+run outside the controller I/O executor with bounded work and deadlines.
+The CLI and passive displays consume stable results and events.
 
-Recommended baseline: C++20, CMake presets, CTest/Catch2, and Boost.Asio.
-Pin exact dependency versions in the build milestone. Choose maintained JSON,
-TOML, CLI, and SHA-256 support there rather than inventing parsers or cryptography.
-Do not require HTTP, WebSocket, a GUI, or a fleet service for the first machine
-host. SSH can invoke the local CLI on the Pi.
+Sender publishes run context for Sensor's data association. Sensor owns sensor
+adapters, acquisition, and forwarding.
 
-Keep the independent Python simulator as a development tool. Its current
-instantaneous motion and absent jog support cannot prove delayed-Idle completion,
-jog correctness, or physical recovery. Add independent scripted-wire cases and
-supervised hardware tests. Do not preserve known Python bugs as parity targets.
+The C++ implementation is developed alongside the runnable Python prototype,
+using distinct executable names until deployment cutover. Repository workflow
+is recorded in [AGENTS.md](../AGENTS.md).
+
+## Policy compiler adoption
+
+[#23](https://github.com/qprime/SentinelSender/issues/23) establishes the managed
+[cpp-policy-compiler workflow](https://github.com/qprime/cpp-policy-compiler/blob/50c974060401916ad8a3dacc658496fb2295f453/docs/adopting.md)
+before the C++ build scaffold. The selected profile is C++20 / GCC / application,
+with a pinned tool package and corpus. The inspected source revision is
+`50c974060401916ad8a3dacc658496fb2295f453`.
+
+```sh
+polc project init --root . --language-version 20 --compiler gcc --domain application
+polc project build --root .
+polc project check --root .
+```
+
+The adoption issue delivers:
+
+- Authored inputs, lock, and architecture/invariant context under `.polc/`.
+- Generated generation and review harnesses with provenance under
+  `policy/generation/` and `policy/review/`.
+- Agent routing through the corresponding `index.md` entry points.
+- Project guidance reconciled with the selected standards, including layer
+  boundaries, adjacent unit tests, Catch2 3, comments, and error handling.
+- Reproducible regeneration and an artifact drift check wired into CI by #16.
+
+Generated guidance supplies the C++ conventions. Project-specific decisions
+belong in `.polc/`. Upgrades use `polc project diff` followed by
+`polc project accept` to update the lock and both projections together.
+Policy artifact freshness is checked by polc; compiler checks, behavioral tests,
+and the generated review guidance assess the C++ implementation.
 
 ## Work sequence
 
-Each stage includes its implementation, tests, and documentation.
+Every issue includes implementation, tests, and documentation for its deliverable.
 
-| Stage | Deliverable | Depends on | Issue |
-|---|---|---|---|
-| M1 | Accepted contracts, invariant corrections, compatibility and complete feature matrix | Owner review | [#15](https://github.com/qprime/SentinelSender/issues/15) |
-| M2 | C++20 build, pinned dependencies, CTest and test harness | M1 | [#16](https://github.com/qprime/SentinelSender/issues/16) |
-| M3 | Correct single-owner GRBL session, serial/TCP and connection state | M2 | [#17](https://github.com/qprime/SentinelSender/issues/17) |
-| M4 | Job engine, validated configuration, durable compatible journals | M3 | [#18](https://github.com/qprime/SentinelSender/issues/18) |
-| M5 | Persistent Pi service, thin CLI, machine verbs and structured results | M3–M4; existing #12 | [#19](https://github.com/qprime/SentinelSender/issues/19) |
-| M6 | UPS/NUT monitoring and verified power-event handling | M3–M5 | [#20](https://github.com/qprime/SentinelSender/issues/20) |
-| M7 | Full recovery, rewind and soft-resume execution | M4–M6; existing #8/#9 | [#21](https://github.com/qprime/SentinelSender/issues/21) |
-| M8 | Pi/hardware validation, compatibility, complete cutover and Python cleanup | M1–M7; existing #13 | [#22](https://github.com/qprime/SentinelSender/issues/22) |
+| Issue | Deliverable | Prerequisites |
+|---|---|---|
+| [#15](https://github.com/qprime/SentinelSender/issues/15) | Execution contracts and invariant mapping | — |
+| [#23](https://github.com/qprime/SentinelSender/issues/23) | Policy compiler adoption and generation/review artifacts | #15 |
+| [#16](https://github.com/qprime/SentinelSender/issues/16) | C++20 build, pinned dependencies, test harness, and CI | #15, #23 |
+| [#17](https://github.com/qprime/SentinelSender/issues/17) | Single-owner GRBL session and serial/TCP transports | #16 |
+| [#18](https://github.com/qprime/SentinelSender/issues/18) | Jobs, configuration, modal state, and durable journals | #17 |
+| [#19](https://github.com/qprime/SentinelSender/issues/19) | Machine service, command catalog, CLI, and events | #17, #18 |
+| [#20](https://github.com/qprime/SentinelSender/issues/20) | C++ UPS monitoring and power-event handling | #17, #18, #19 |
+| [#21](https://github.com/qprime/SentinelSender/issues/21) | C++ recovery, rewind, and soft resume | #18, #19, #20 |
+| [#22](https://github.com/qprime/SentinelSender/issues/22) | Native Pi validation, deployment, and C++ cutover | #15–#21, #23 |
 
-A successful pen square is an intermediate milestone. It does not finish the
-conversion while recovery, rewind, power behavior, or soft resume are placeholders.
+Related work is completed by its owning stage:
+[#8](https://github.com/qprime/SentinelSender/issues/8) file identity and [#9](https://github.com/qprime/SentinelSender/issues/9) soft resume in #21;
+[#12](https://github.com/qprime/SentinelSender/issues/12) machine verbs in #19;
+[#13](https://github.com/qprime/SentinelSender/issues/13) simulator extraction in #22.
 
-Existing issues remain linked work:
-[#8](https://github.com/qprime/SentinelSender/issues/8) file identity,
-[#9](https://github.com/qprime/SentinelSender/issues/9) soft resume,
-[#12](https://github.com/qprime/SentinelSender/issues/12) machine verbs, and
-[#13](https://github.com/qprime/SentinelSender/issues/13) simulator extraction.
-Do not duplicate or silently close them. The receiving simulator repo already
-exists; retain sender-owned profiles and integration fixtures as needed.
+## Contracts and compatibility
 
-## Compatibility and cutover
+[#15](https://github.com/qprime/SentinelSender/issues/15) defines controller, connection, job, and position-validity
+states; accepted/completed progress; confirmed hold; stop/abort outcomes;
+recoverable boundaries; and coordinate semantics.
 
-The CNC Platform's existing
+Power handling uses a controller/profile-specific plan based on confirmed hold,
+known queue state, valid position/modes, and durable checkpoint publication.
+Recovery planning produces an inspectable result before execution. Mode/offset
+restoration precedes generated motion; spindle start has separate operator
+authorization. Rewind reconstructs context at its selected source boundary.
+Soft resume applies reduced feed over the configured supported re-entry distance.
+
+The CNC Platform's
 [sentinel_journal.py](https://github.com/qprime/tennecnc-platform/blob/main/src/tennecnc/infra/sentinel_journal.py)
-reads job.json and numbered checkpoint files. Preserve its consumed identity,
-field, status, and file-hash conventions or provide a tested explicit version
-transition. Document new failed/stopped/uncertain outcomes rather than silently
-relabeling them.
+reads `job.json` and numbered checkpoints. #18 delivers a tested compatible schema
+or explicit versioned projection, including identity, hash, progress, and status
+conventions. #19 documents CLI changes and distinguishes command submission from
+completion.
 
-Keep CLI command names where practical. Explicitly document changes to legacy
-port/profile flags when moving controller ownership into the service. Separate
-submission acceptance from final execution success; controller errors produce
-nonzero CLI results. Service restart or restored power never authorizes motion.
+## Reference baseline
 
-Final cutover includes complete C++ documentation, agent instructions, deployment,
-rollback using a saved version/configuration, and retirement of obsolete Python
-sender code/tooling. No branch/PR workflow is introduced.
+Audited source:
+[9d4268d](https://github.com/qprime/SentinelSender/tree/9d4268d6680985d7068b12c12bad395df8bca0a5),
+approximately 1,900 Sender Python source lines.
 
-## Verification completed during planning
+| Area | Prototype state |
+|---|---|
+| Execution | Job streaming over serial/TCP |
+| Configuration | TOML settings, machine profiles, G-code/modal helpers |
+| Journals | JSON job/checkpoint files, latest symlink, rotation |
+| Power | Monitor abstraction, NUT adapter, critical-power path |
+| Recovery | Drift assessment and resume-planning helpers |
+| Controls | pause/resume/status/checkpoints/recover CLI placeholders |
+| Rewind | Parsed CLI option; execution pending |
+| Soft resume | Stored configuration; execution pending |
+| Display | Passive events and terminal renderer |
+| Capability discovery | Production `$I` discovery pending |
 
-- Source snapshot pinned to the revision above; no production source edited.
-- 229 tests collected.
-- 196 tests passed in 16.44 seconds with streaming and TCP integration modules
-  excluded.
-- 13 TCP protocol integration tests passed separately in 0.22 seconds.
-- The full run stalled after 66 passing tests around streaming/pause coverage
-  and was stopped. The 20-test streaming module is not certified green.
-- Audit environment: macOS, Python 3.14.7, pytest 9.2.0,
-  pytest-asyncio 1.5.0, pyserial 3.5. The async fixture loop-scope setting emitted
-  a deprecation warning. This run is not a substitute for a pinned CI baseline.
-- Pi inspected read-only: Debian 13.7 Trixie ARM64, GCC 14.2.0, Python 3.13.5;
-  CMake is absent. No controller serial port was opened and no machine commands
-  were sent.
+The audit identified the following behavior for the C++ contracts and tests:
 
-The first implementation stage must establish bounded, reproducible tests and
-make the stalled coverage visible rather than claiming an all-green baseline.
+| Finding | Owning work |
+|---|---|
+| Independent response/status readers can consume each other's replies | #17 single-owner decoder |
+| Completion currently follows acknowledgment count | #18 fresh terminal-state verification |
+| Hold timeout can be reported as paused | #15/#17/#18 explicit observed outcomes |
+| Critical-power retract currently releases held queued work | #20 verified queue/state interruption plan |
+| Recovery helpers generate movement before mode restoration and combine spindle restoration | #21 ordered, operator-approved execution |
+| Progress and observed position can describe different execution boundaries | #15/#18 checkpoint eligibility |
+| Journal file publication lacks directory sync; latest replacement uses unlink/create | #18 durable publication and fault tests |
+| CO-2 describes MPos changing with work offsets | #15 corrected coordinate invariant |
 
-## Research references
+## Verification and cutover
 
-- [Boost.Asio serial ports](https://www.boost.org/doc/libs/latest/doc/html/boost_asio/overview/serial_ports.html):
-  serial and socket work can share an asynchronous I/O model.
-- [Asio execution serialization](https://www.boost.org/doc/libs/latest/doc/html/boost_asio/overview/core/strands.html)
-  and [cancellation](https://www.boost.org/doc/libs/latest/doc/html/boost_asio/overview/core/cancellation.html):
-  explicit ownership and bounded shutdown rather than competing readers.
+Planning validation at the reference baseline recorded:
+
+- 229 collected Python tests.
+- 196 passing tests in 16.44 seconds with streaming and TCP integration modules
+  excluded; 13 TCP integration tests passed separately in 0.22 seconds.
+- The full run stalled after 66 passing tests around streaming/pause and was
+  stopped. The 20-test streaming module requires bounded baseline verification.
+- macOS test environment: Python 3.14.7, pytest 9.2.0,
+  pytest-asyncio 1.5.0, pyserial 3.5; an async fixture loop-scope deprecation
+  warning was observed.
+- Pi inspection: Debian 13.7 Trixie ARM64, GCC 14.2.0, Python 3.13.5; CMake
+  installation is part of build setup.
+
+#16 establishes reproducible build/test presets with pinned dependencies.
+Scripted peers supply fragmented I/O, delayed replies, jog behavior, and fault
+cases. The independent simulator supplies ordinary protocol integration;
+its current instantaneous motion model provides limited execution-timing evidence.
+
+#22 records supervised hardware evidence for connection, machine commands, a pen
+program, hold/resume, power interruption, recovery with rewind, and soft resume.
+Cutover includes the complete C++ feature matrix, journal compatibility,
+installation, configuration migration, service startup, rollback artifacts,
+updated agent/deployment guidance, and retirement of the Python Sender.
+
+## References
+
+- [Boost.Asio serial ports](https://www.boost.org/doc/libs/latest/doc/html/boost_asio/overview/serial_ports.html)
+  and [execution serialization](https://www.boost.org/doc/libs/latest/doc/html/boost_asio/overview/core/strands.html).
 - [CMake presets](https://cmake.org/cmake/help/latest/manual/cmake-presets.7.html)
-  and [Catch2/CTest integration](https://catch2-temp.readthedocs.io/en/latest/cmake-integration.html):
-  shared configure/build/test commands.
+  and [Catch2/CTest integration](https://catch2-temp.readthedocs.io/en/latest/cmake-integration.html).
 - [GRBL interface](https://github.com/gnea/grbl/blob/master/doc/markdown/interface.md)
-  and [commands](https://github.com/gnea/grbl/blob/master/doc/markdown/commands.md):
-  authoritative wire behavior; separate observed state from accepted input.
-- [NUT protocol/client libraries](https://networkupstools.org/docs/developer-guide.chunked/ar01s09.html):
-  retain UPS integration using a maintained C/C++ interface or bounded adapter.
-- [Linux fsync semantics](https://man7.org/linux/man-pages/man2/fsync.2.html):
-  durable publication requires attention to directory metadata as well as files.
-
-See the [approved issue specifications](cpp-migration-issue-drafts.md) for concrete
-scope, file changes, dependencies, and named acceptance tests. Owner review under
-the repository's [spec workflow](../.claude/commands/spec.md) is complete. The parent
-links all eight stage issues; each stage links its prerequisites and related
-existing work. GitHub issues are the current progress tracker.
+  and [commands](https://github.com/gnea/grbl/blob/master/doc/markdown/commands.md).
+- [NUT client protocol/libraries](https://networkupstools.org/docs/developer-guide.chunked/ar01s09.html).
+- [Linux fsync semantics](https://man7.org/linux/man-pages/man2/fsync.2.html).
