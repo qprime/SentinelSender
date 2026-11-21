@@ -1,5 +1,25 @@
 # SentinelSender
 
+## Implementation status and C++ migration
+
+The feature descriptions below define the intended product, including UPS/power
+handling, checkpoint recovery, rewind, and soft resume. Those requirements remain
+in scope for the C++ conversion.
+
+The current implementation is an early Python prototype: job streaming, journaling,
+power-monitor plumbing, recovery-planning helpers, and terminal display exist.
+The pause/resume/status/checkpoints/recover CLI commands are still placeholders;
+rewind and soft-resume execution are not wired. No sensor-acquisition subsystem
+is part of this sender.
+
+See the [C++ migration plan](docs/cpp-migration.md) and
+[draft parent/child issues](docs/cpp-migration-issue-drafts.md). The migration is
+currently in planning; no C++ runtime has been implemented. Existing Python
+installation examples below remain the prototype workflow.
+
+Repository work goes directly to `main`; branches and PRs require an explicit
+owner request.
+
 Reliable G-code sender with checkpoint/resume for CNC power flicker recovery.
 
 ## The Problem
