@@ -1,202 +1,129 @@
 # SentinelSender
 
-## Implementation status and C++ migration
+Reliable G-code execution, machine control, and interruption recovery for CNC machines using GRBL or grblHAL.
 
-The C++ target is a Raspberry Pi machine service and CLI with job execution,
-journaling, UPS monitoring, power-event handling, checkpoint recovery, rewind,
-and soft resume. All these subsystems will be implemented in C++.
-
-The current implementation is a Python prototype with job streaming, journaling,
-power-monitor plumbing, recovery-planning helpers, and terminal display.
-The pause/resume/status/checkpoints/recover CLI commands are placeholders;
-rewind and soft-resume execution are pending. The installation and development
-commands below describe that prototype.
-
-The [migration plan](docs/cpp-migration.md) and
-[issue index](docs/cpp-migration-issue-drafts.md) track the conversion under
-[parent issue #14](https://github.com/qprime/SentinelSender/issues/14).
-[Policy compiler adoption #23](https://github.com/qprime/SentinelSender/issues/23) establishes generation/review
-artifacts before the C++ build scaffold.
-
-Reliable G-code sender with checkpoint/resume for CNC power flicker recovery.
+SentinelSender runs alongside a CNC controller and manages the job from start to finish. It streams G-code, monitors the machine and its power supply, records recoverable execution state, and guides the operator through resuming interrupted work. A local command interface and Sentinel Live provide control and visibility without competing for the controller connection.
 
 ## The Problem
 
-A shop vacuum trips a breaker mid-cut. The UPS beeps twice, the spindle coasts to a stop, and your 90-minute surfacing job is dead at line 4,200 of 12,000. You can re-home, re-probe, and restart from the top — wasting an hour of cut time and burning a fresh endmill into already-machined stock. Or you can eyeball the G-code, guess where it stopped, and pray the Z offset is close enough.
+A breaker trips or the mains power flickers halfway through a long cut. The spindle stops, the controller may reset, and the operator is left to determine what ran, where the tool stopped, and how to continue without damaging the workpiece.
 
-Neither option is good. SentinelSender eliminates both.
+SentinelSender is designed to preserve the information needed to make that decision and provide a controlled path back into the job.
 
-## What It Does
+## System Overview
 
-SentinelSender is a standalone CLI that streams G-code to GRBL and grblHAL controllers over serial or TCP. While streaming, it maintains a write-ahead journal — atomic checkpoints capturing machine position, work coordinates, modal state, and file progress. When power drops, it executes a safe shutdown sequence (feed hold, checkpoint, retract Z, spindle off) and exits cleanly. On recovery, it verifies machine position against the checkpoint, restores modal state, and resumes the job from where it left off.
+~~~text
+                         CLI / Sentinel Live
+                                 |
+                            Local commands
+                                 |
+                         SentinelSender service
+                                 |
+               +-----------------+-----------------+
+               |                 |                 |
+         Job execution     Execution journal   Power monitoring
+               |                 |                 |
+         GRBL session       Checkpoints      UPS / power events
+               |
+          USB serial / TCP
+               |
+        GRBL / grblHAL CNC
+~~~
 
-Three async loops run concurrently:
+A persistent service owns the controller connection and coordinates machine commands, job execution, power events, and recovery. Machine state is observed and reported through one consistent interface. The service runs locally on a Raspberry Pi and accepts G-code produced by any compatible CAM workflow.
 
-- **Send loop** — streams G-code lines respecting GRBL's 128-byte RX buffer, writes checkpoints at configurable intervals
-- **Status loop** — polls machine position every 250ms
-- **Power loop** — monitors UPS state via NUT, triggers emergency shutdown when battery runtime drops below threshold
+## Capabilities
 
-```
-G-code file --> Parser --> Executor --> Serial/TCP --> GRBL controller
-                            |              |                ^
-                      Journal Writer   Power Monitor        |
-                            |                         grblsim (dev)
-                      Recovery Manager
-```
+### Machine Connection and Control
 
-## Key Properties
+- Connect to GRBL and grblHAL controllers over USB serial or TCP.
+- Identify controller capabilities and report connection, readiness, machine state, and alarms.
+- Provide commands for homing, unlocking, jogging and jog cancellation, setting work zero, status queries, and job control.
+- Support feed hold, resume, stop, and abort with explicit results.
+- Maintain one owner of controller communication so commands, status responses, and job acknowledgments remain coordinated.
 
-**Checkpoint integrity.** Checkpoints are written atomically (tmp -> fsync -> rename). Every checkpoint captures the full picture: file line number, MPos, WPos, modal state (units, distance mode, plane, coordinate system, feed rate, spindle), and a buffer of recently acknowledged lines. The `checkpoint_latest` symlink always points to a valid checkpoint.
+### G-code Job Execution
 
-**Position-verified recovery.** On resume, SentinelSender queries the controller's current position and compares it to the checkpoint using 3D Euclidean distance. If drift exceeds tolerance (default 0.1mm), it blocks the resume and requires operator intervention — it will not silently cut in the wrong place.
+- Load and execute G-code programs using machine-specific profiles.
+- Stream commands within controller buffer limits and handle acknowledgments, errors, alarms, and real-time controls.
+- Track file progress, commands accepted by the controller, and confirmed machine completion as distinct states.
+- Report job identity, progress, current status, and completion or interruption outcomes.
+- Provide a live terminal display and structured events for other interfaces.
 
-**Safe shutdown sequence.** On power critical: feed hold first, then checkpoint, then rapid to safe Z, then spindle off. This order is an invariant, not a suggestion. The machine is always left in a state the operator can recover from.
+### Durable Journaling and Checkpoints
 
-**Fail-open power monitoring.** If the UPS daemon is unreachable or the monitor throws an exception, the system assumes power is normal. It will never halt a job because of a monitoring glitch.
+- Maintain a job journal and periodically publish durable checkpoints.
+- Record source-file identity, execution progress, positions, coordinate offsets, modal state, and recovery-relevant controller state.
+- Preserve enough context to distinguish commands sent to the controller from motion known to have completed.
+- Publish recovery records atomically and retain recent checkpoints for inspection and recovery.
+- Expose journal information to other CNC Platform components.
 
-**Modal state restoration.** Recovery replays the exact modal context — G21, G90, G54, feed rate, spindle speed and direction — before any motion command. The controller sees the same state it had before the interruption.
+### Power Monitoring and Controlled Interruption
 
-## Supported Controllers
+- Monitor mains and UPS state through Network UPS Tools (NUT).
+- Detect transfer to battery power, restoration of mains, low remaining runtime, and monitoring faults.
+- Record power transitions alongside the active job.
+- Initiate a controlled interruption when available power becomes critical.
+- Confirm machine and controller state before attempting supported retraction or parking actions; handle spindle shutdown and preserve the interruption outcome.
+- Leave interrupted jobs awaiting an explicit operator decision.
+
+### Checkpoint Recovery
+
+- Inspect an interrupted job and produce a recovery assessment before moving the machine.
+- Verify the G-code file against its recorded identity and check controller readiness, position confidence, coordinates, and modal state.
+- Guide the operator through any necessary homing, probing, offset verification, or setup correction.
+- Present the proposed recovery sequence for operator approval.
+- Restore required coordinate and modal context, reposition safely, and obtain separate authorization for spindle restart and warm-up.
+- Resume from a verified recovery point with a recorded result.
+
+### Rewind and Soft Resume
+
+- Select an earlier point in a job to re-cut material when recovery requires backing up.
+- Reconstruct the program state at the selected rewind point rather than assuming the previous modal state still applies.
+- Re-enter the cut at a configurable reduced feed rate for a defined distance.
+- Restore the programmed feed rate after the soft-resume interval.
+
+### Commands, Status, and Integration
+
+- Offer a local command-line interface for machine operations, job control, status, and recovery.
+- Provide structured command results, machine capabilities, job identifiers, and event updates to Sentinel Live.
+- Publish run context that Sentinel Sensor can use to associate sensor readings with a particular job.
+- Maintain durable job records consumable by the CNC Platform.
+
+## Typical Workflow
+
+1. **Connect.** SentinelSender establishes the controller session and reports machine readiness.
+2. **Prepare.** The operator selects a machine profile, establishes the work setup, and chooses a G-code program.
+3. **Run.** SentinelSender streams the job while reporting progress, monitoring power, and writing checkpoints.
+4. **Interrupt if necessary.** A hold, controller fault, or critical power event produces a recorded outcome and stops normal job execution.
+5. **Assess recovery.** The operator reviews file integrity, machine position, work offsets, and the proposed resume or rewind point.
+6. **Continue.** After required setup checks and approval, SentinelSender restores the necessary state and resumes the cut, optionally using soft resume.
+
+## Controllers and Machines
+
+SentinelSender uses the GRBL 1.1 protocol as its baseline and discovers available grblHAL extensions.
 
 | Machine | Controller | Firmware |
-|---------|------------|----------|
+|---|---|---|
 | Sienci AltMill | SLB-EXT | grblHAL |
 | Genmitsu 4040-Pro | Stock 8-bit | GRBL 1.1 |
 | Genmitsu 4040-Pro MAX | 32-bit | GRBL 1.1 |
 
-Targets GRBL 1.1 protocol baseline. Detects grblHAL extensions via `$I` and enables them when available.
-
-## Install
-
-```bash
-# Clone and install in development mode
-git clone <repo-url> && cd sender
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-
-# With UPS monitoring support
-pip install -e ".[dev,nut]"
-```
-
-Requires Python 3.11+. Runtime dependency: `pyserial`. Optional: `nut2` for NUT UPS monitoring.
-
-## Usage
-
-```bash
-# Stream a G-code file
-sentinel-send run job.nc --port /dev/ttyUSB0
-
-# Use TCP (e.g., with grblsim)
-sentinel-send run job.nc --port tcp:localhost:5007
-
-# Specify machine profile and baud rate
-sentinel-send run job.nc --machine genmitsu-4040 --baud 115200
-
-# Recover from a checkpoint
-sentinel-send recover <checkpoint-id>
-
-# Check status
-sentinel-send status
-```
+Machine profiles define connection details, working limits, and controller-specific operating behavior.
 
 ## Configuration
 
-SentinelSender reads `~/.sentinel/config.toml` for connection, journal, power monitoring, recovery, and safety settings. Machine profiles live in `~/.sentinel/machines/*.toml`.
+SentinelSender uses system settings and machine profiles to configure:
 
-Key defaults:
+- Serial or TCP connection details and controller capabilities.
+- Machine dimensions, working coordinates, and safe movement limits.
+- Job streaming, status reporting, and checkpoint intervals.
+- Journal retention and storage locations.
+- UPS monitoring, power thresholds, and interruption behavior.
+- Position-verification tolerances, recovery setup, spindle warm-up, rewind, and soft-resume parameters.
 
-| Setting | Default |
-|---------|---------|
-| Baud rate | 115200 |
-| Checkpoint interval | Every 50 lines |
-| Max checkpoints retained | 10 |
-| Position tolerance | 0.1mm |
-| UPS critical threshold | 60 seconds |
-| Safe Z height | 10mm |
+## Safety Model
 
-## Development
+SentinelSender distinguishes what has been sent, what the controller has acknowledged, and what the machine is known to have completed. Controller resets, alarms, and lost position confidence invalidate assumptions about continued motion.
 
-```bash
-source .venv/bin/activate
-
-# Run all tests
-python -m pytest tests/ -x
-
-# Sentinel tests only (skip simulator)
-pytest -m "not simulator"
-
-# Simulator tests only
-pytest -m simulator
-
-# Type checking
-mypy src/
-
-# Linting
-ruff check src/
-```
-
-### grblsim
-
-A co-located GRBL 1.1 protocol simulator for development and testing. Speaks the same byte-stream protocol as a real controller over TCP. Zero external dependencies (stdlib asyncio only).
-
-```bash
-# Run the simulator
-grblsim run --host localhost --port 5007
-
-# Stream against the simulator
-sentinel-send run fixtures/sample.nc --port tcp:localhost:5007
-```
-
-grblsim shares no code with sentinel — communication is TCP byte-stream only. This boundary is enforced by `tests/test_cross_imports.py`.
-
-## Project Structure
-
-```
-src/
-  sentinel/
-    cli.py              # argparse CLI entry point
-    config.py           # frozen config dataclasses, TOML loader
-    executor/           # state machine, GRBL connection, sender, streaming
-    journal/            # checkpoint writer/reader, atomic file ops
-    parser/             # G-code line parser, modal state tracking
-    power/              # power monitor base, NUT UPS implementation
-    recovery/           # recovery assessment, soft resume planning
-    machine/            # machine profile loader
-  grblsim/
-    cli.py              # simulator CLI
-    server.py           # async TCP server
-    controller.py       # GRBL state machine
-    interpreter.py      # G-code command parser
-    position.py         # simulated motion tracking
-    buffer.py           # RX buffer simulation
-    response.py         # ok/error/status formatting
-    realtime.py         # feed hold, resume, reset dispatch
-tests/
-  test_executor/        # state machine, sender, streaming, GRBL protocol
-  test_journal/         # checkpoint write/read, rotation, symlinks
-  test_recovery/        # drift detection, modal restoration, resume planning
-  test_power/           # power state transitions, emergency shutdown
-  test_parser/          # G-code parsing, modal state
-  test_simulator/       # grblsim integration (marked @pytest.mark.simulator)
-docs/
-  invariants/           # mandatory subsystem invariant specifications
-fixtures/
-  machines/             # machine profile TOML files
-  sample.nc             # test G-code file
-```
-
-## Invariants
-
-SentinelSender is built around 37 numbered invariants across 7 documents. These are not guidelines — they describe what the code **must** do. Violating an invariant is a bug.
-
-| Prefix | Subsystem | Count |
-|--------|-----------|-------|
-| GA | Global axioms (frozen data, mm units, atomic writes, operator safety) | 5 |
-| SE | Serial protocol (buffer accounting, ack pairing, real-time commands) | 7 |
-| JN | Checkpoint integrity (atomic writes, modal capture, symlink validity) | 8 |
-| SM | State machine (valid transitions, send gating, drain on stop) | 6 |
-| RC | Recovery safety (position verify, drift block, safe Z first, modal restore) | 8 |
-| CO | Coordinates (MPos/WPos distinction, Euclidean drift, work-space comparisons) | 5 |
-| PW | Power monitoring (fail-open, shutdown order, adaptive polling) | 6 |
-
-See [docs/invariants/](docs/invariants/) for the full specifications.
+Recovery is operator-guided. Motion requiring an uncertain position, coordinate system, or controller state is blocked until the setup is verified. Spindle restart requires explicit authorization. The objective is to preserve the workpiece and provide an understandable, repeatable route back to machining after an interruption.
