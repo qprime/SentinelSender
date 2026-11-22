@@ -1,0 +1,158 @@
+#ifndef SENTINEL_CORE_PROGRAM_HPP
+#define SENTINEL_CORE_PROGRAM_HPP
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <variant>
+#include <vector>
+
+namespace sentinel::core {
+
+struct Failure {
+    std::string detail;
+    std::error_code error;
+};
+
+template <typename Value>
+using Result = std::variant<Value, Failure>;
+
+enum class Units : std::uint8_t { mm, inch };
+enum class DistanceMode : std::uint8_t { absolute, incremental };
+enum class MotionMode : std::uint8_t { rapid, linear, clockwise, counterclockwise };
+enum class Plane : std::uint8_t { xy, zx, yz };
+enum class Spindle : std::uint8_t { off, clockwise, counterclockwise };
+
+struct ModalState {
+    std::optional<Units> units;
+    std::optional<DistanceMode> distance;
+    std::optional<MotionMode> motion;
+    std::optional<Plane> plane;
+    std::optional<int> work_system;
+    std::optional<double> feed_mm_per_min;
+    std::optional<double> spindle_rpm;
+    std::optional<Spindle> spindle;
+    bool supported = true;
+    bool feed_per_minute = false;
+};
+
+struct Coordinates {
+    double x_mm = 0;
+    double y_mm = 0;
+    double z_mm = 0;
+    std::optional<double> a;
+};
+
+struct PositionFrames {
+    std::optional<Coordinates> machine;
+    std::optional<Coordinates> work;
+    std::optional<Coordinates> offset;
+    bool verified = false;
+};
+
+struct ExtendedCoordinates {
+    double x = 0;
+    double y = 0;
+    double z = 0;
+    std::optional<double> a;
+};
+
+[[nodiscard]] Coordinates normalize_coordinates(const ExtendedCoordinates& positions, Units units);
+[[nodiscard]] PositionFrames resolve_frames(PositionFrames observed, bool setup_verified);
+[[nodiscard]] bool is_recovery_modal(const ModalState& state);
+
+struct ProgramLine {
+    std::size_t source_line;
+    std::string text;
+};
+
+struct Program {
+    std::vector<ProgramLine> lines;
+};
+
+[[nodiscard]] Result<Program> parse_program(std::string_view bytes, std::size_t line_limit);
+void apply_program_modes(ModalState& state, std::string_view line);
+
+struct Envelope {
+    Coordinates minimum;
+    Coordinates maximum;
+};
+
+struct MachineProfile {
+    std::string id;
+    std::string name;
+    std::string controller;
+    std::optional<std::filesystem::path> port;
+    unsigned baud = 0;
+    std::optional<Envelope> envelope;
+    bool envelope_verified = false;
+};
+
+struct JobSettings {
+    static constexpr std::chrono::seconds kDefaultCheckpointInterval{300};
+    static constexpr std::size_t kDefaultRetention = 8;
+    static constexpr std::size_t kDefaultProgramBytes = std::size_t{512} * 1024 * 1024;
+
+    std::filesystem::path journal_root;
+    std::filesystem::path machine_profile;
+    std::chrono::seconds checkpoint_interval{kDefaultCheckpointInterval};
+    std::size_t retained_records = kDefaultRetention;
+    std::size_t maximum_program_bytes = kDefaultProgramBytes;
+};
+
+struct PreparedJob {
+    std::string id;
+    std::filesystem::path source;
+    std::filesystem::path staged;
+    std::string file_hash;
+    Program program;
+};
+
+enum class JobState : std::uint8_t {
+    running,
+    draining,
+    hold_requested,
+    held,
+    resuming,
+    stopping,
+    finalizing,
+    completed,
+    stopped,
+    aborted,
+    interrupted,
+    failed,
+    uncertain
+};
+
+struct JobProgress {
+    std::size_t transmitted = 0;
+    std::size_t accepted = 0;
+    std::size_t completed = 0;
+    std::size_t source_line = 0;
+};
+
+struct JobSnapshot {
+    JobState state = JobState::running;
+    JobProgress progress;
+    std::string reason;
+};
+
+struct JobRecord {
+    JobSnapshot snapshot;
+    std::uint64_t epoch = 0;
+    PositionFrames position;
+    ModalState modes;
+    bool resume_eligible = false;
+    bool terminal = false;
+};
+
+[[nodiscard]] std::string_view job_status(JobState state);
+
+}  // namespace sentinel::core
+
+#endif  // SENTINEL_CORE_PROGRAM_HPP

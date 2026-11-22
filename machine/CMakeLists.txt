@@ -1,6 +1,6 @@
-add_library(sentinel_machine STATIC controller_protocol.cpp controller_session.cpp)
+add_library(sentinel_machine STATIC controller_protocol.cpp controller_session.cpp job.cpp)
 target_include_directories(sentinel_machine PUBLIC "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(sentinel_machine PUBLIC Boost::asio)
+target_link_libraries(sentinel_machine PUBLIC Boost::asio sentinel_core)
 sentinel_configure_target(sentinel_machine)
 
 if(BUILD_TESTING)

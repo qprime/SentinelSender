@@ -155,7 +155,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     }
 
     void request_status(StatusRequestId request) {
-        if (!opened_ || probe_ == Probe::identity || status_pending_ || status_queued()) {
+        if (!opened_ || reset_pending_ || probe_ == Probe::identity || status_pending_ ||
+            status_queued()) {
             notice(SessionReason::control_unavailable, request);
             return;
         }
@@ -163,7 +164,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     }
 
     void send_realtime(RealtimeCommand command) {
-        if (!opened_ || probe_ != Probe::complete ||
+        if (!opened_ || reset_pending_ || probe_ != Probe::complete ||
             (command == RealtimeCommand::resume && state_ != SessionState::ready)) {
             notice(SessionReason::control_unavailable);
             return;
@@ -180,6 +181,9 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
                 queue_control({WriteKind::resume, std::nullopt});
                 break;
             case RealtimeCommand::reset:
+                reset_pending_ = true;
+                reply_timer_.cancel();
+                status_timer_.cancel();
                 suspend(SessionReason::controller_reset);
                 controls_.clear();
                 queue_control({WriteKind::reset, std::nullopt});
@@ -240,6 +244,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         writing_ = false;
         identifying_ = false;
         status_pending_ = false;
+        reset_pending_ = false;
         change(state, reason, error);
     }
 
@@ -376,7 +381,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         if (error || !complete) {
             end(SessionState::faulted, SessionReason::io_error, error);
         } else if (kind == WriteKind::reset) {
-            end(SessionState::faulted, SessionReason::controller_reset);
+            arm_transport_timeout();
         } else {
             if (const auto line_id = writing_line_) {
                 publish_transmitted(*line_id);
@@ -575,6 +580,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     bool paused_ = false;
     bool identifying_ = false;
     bool status_pending_ = false;
+    bool reset_pending_ = false;
     bool status_reliable_ = true;
     bool ever_observed_status_ = false;
 };

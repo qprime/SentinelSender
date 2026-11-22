@@ -1,0 +1,10 @@
+add_library(sentinel_core STATIC program.cpp)
+target_include_directories(sentinel_core PUBLIC "${PROJECT_SOURCE_DIR}/include")
+sentinel_configure_target(sentinel_core)
+
+if(BUILD_TESTING)
+    add_executable(sentinel_core_tests program_test.cpp)
+    target_link_libraries(sentinel_core_tests PRIVATE sentinel_core Catch2::Catch2WithMain)
+    sentinel_configure_target(sentinel_core_tests)
+    catch_discover_tests(sentinel_core_tests)
+endif()

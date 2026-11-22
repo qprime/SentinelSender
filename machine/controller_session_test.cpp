@@ -326,4 +326,24 @@ TEST_CASE("Program lines reject commands with control bytes or settings") {
     CHECK(rig.wire->writes().back() == "?");
 }
 
+TEST_CASE("An explicit reset waits for a controller restart banner") {
+    SessionOptions options;
+    options.transport_timeout = kShortTimeout;
+    Harness rig(options);
+    rig.open();
+    rig.session->send_realtime(RealtimeCommand::reset);
+    rig.drain();
+    CHECK(rig.last<SessionChange>().state == SessionState::suspended);
+    CHECK(rig.wire->writes().back() == "\x18");
+    SECTION("controller restarted") {
+        rig.feed("Grbl 1.1f ['$' for help]\r\n");
+        CHECK(rig.last<SessionChange>().reason == SessionReason::controller_reset);
+    }
+    SECTION("controller gave no evidence") {
+        rig.wait_for(kWaitForTimeout);
+        CHECK(rig.last<SessionChange>().reason == SessionReason::timeout);
+    }
+    CHECK(rig.last<SessionChange>().state == SessionState::faulted);
+}
+
 }  // namespace sentinel::machine
