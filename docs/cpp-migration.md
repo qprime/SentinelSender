@@ -167,7 +167,7 @@ and updated agent and deployment guidance.
   and [execution serialization](https://www.boost.org/doc/libs/latest/doc/html/boost_asio/overview/core/strands.html).
 - [CMake presets](https://cmake.org/cmake/help/latest/manual/cmake-presets.7.html)
   and [Catch2/CTest integration](https://catch2-temp.readthedocs.io/en/latest/cmake-integration.html).
-- [GRBL interface](https://github.com/gnea/grbl/blob/master/doc/markdown/interface.md)
-  and [commands](https://github.com/gnea/grbl/blob/master/doc/markdown/commands.md).
+- [GRBL response messages](https://github.com/gnea/grbl/blob/master/doc/markdown/interface.md#message-summary)
+  and [realtime status reports](https://github.com/gnea/grbl/blob/master/doc/markdown/interface.md#real-time-status-reports).
 - [NUT client protocol/libraries](https://networkupstools.org/docs/developer-guide.chunked/ar01s09.html).
 - [Linux fsync semantics](https://man7.org/linux/man-pages/man2/fsync.2.html).
