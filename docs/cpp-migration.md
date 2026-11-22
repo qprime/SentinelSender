@@ -43,7 +43,7 @@ release uses USB serial. TCP can be added when a networked controller needs it.
 Sender publishes run context for Sensor's data association. Sensor owns sensor
 adapters, acquisition, and forwarding.
 
-Before scaffolding, review the proposed C++ units with the project owner. Define each unit’s responsibility, public interface, and dependencies. Review the units together to confirm the architecture, then agree on the scope of each component as it comes up for implementation.
+Review the [C++ architecture proposal](contracts/architecture.md) with the project owner before scaffolding. It defines the units, their responsibilities, public interfaces, and dependencies. Agree on each component’s scope as it comes up for implementation.
 
 ## Policy compiler adoption
 
@@ -99,7 +99,7 @@ Related work is completed by its owning stage:
 
 ## Contracts and compatibility
 
-[#15](https://github.com/qprime/SentinelSender/issues/15) defines controller, connection, job, and position-validity
+The [execution contracts and acceptance matrix](contracts/execution.md) for [#15](https://github.com/qprime/SentinelSender/issues/15) define controller, connection, job, and position-validity
 states; accepted/completed progress; confirmed hold; stop/abort outcomes;
 recoverable boundaries; and coordinate semantics.
 

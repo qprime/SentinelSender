@@ -3,25 +3,25 @@
 These invariants govern the execution journal — the write-ahead log that enables crash recovery.
 
 ## JN-1: ATOMIC_CHECKPOINT
-Every checkpoint write uses atomic write: write to `.tmp` → `fsync` → `rename`. A power loss at any point during this sequence must leave either the previous valid checkpoint or the new valid checkpoint on disk — never a partial file.
+Publish a complete checkpoint using the durable write procedure in GA-4. Power loss during a write must preserve the previous valid checkpoint or expose the complete new one.
 
 ## JN-2: COMPLETE_MODAL_STATE
-Every checkpoint must capture the full modal state at the checkpointed line: motion mode, coordinate system, units, distance mode, plane, feed rate, spindle speed, and spindle state. Partial modal state makes recovery unsafe — the machine may resume in the wrong units or coordinate mode.
+A recoverable checkpoint pairs a proven completed boundary with the verified frame, position, modes, and spindle and feed intent for that boundary. Store an interruption with the known evidence when those conditions cannot be met.
 
-## JN-3: LATEST_SYMLINK_VALID
-`checkpoint_latest.json` must always point to a valid, complete checkpoint file. The symlink must be updated after the new checkpoint is confirmed on disk, not before. If the symlink target is missing, recovery must fall back to scanning checkpoint files by name.
+## JN-3: LATEST_VALID_RECORD
+Publish a latest reference after durable checkpoint publication. Validate the reference before use and scan committed records when it is missing or invalid. The internal schema can represent the reference by index or pointer.
 
 ## JN-4: ROTATION_PRESERVES_LATEST
-Checkpoint rotation (deleting old checkpoints to stay within `max_checkpoints`) must never delete the checkpoint that `checkpoint_latest.json` points to. Rotation deletes oldest first.
+Rotation preserves the newest valid records and any checkpoint referenced by published metadata. A failed write or failed index update must leave the previous valid reference usable or discoverable.
 
 ## JN-5: POSITION_PAIR
-Every checkpoint must record both machine position (MPos) and work position (WPos) as reported by the controller at checkpoint time. Storing only one makes G54 restoration ambiguous after re-homing. When the controller has not reported position data (e.g., no status query completed before the checkpoint), both fields must be explicitly null — never a fabricated zero position. Recovery must treat null positions as unknown and force a restart (RC-1).
+Record MPos, WPos, effective WCO, and position confidence with the evidence applicable to the boundary. Derive a missing frame only from a verified transform. Unknown positions stay explicitly unknown and block recovery until a usable reference is verified.
 
-## JN-6: BUFFER_SNAPSHOT
-Every checkpoint must include the last N acknowledged lines (configurable, default 100). This buffer enables the operator to review what was recently cut and choose a rewind point on recovery.
+## JN-6: REWIND_CONTEXT
+Record the confirmed-completed source boundary and enough program and modal context to determine eligible replay points. Recent acknowledgments can supply diagnostic context. Only proven completed motion determines eligibility.
 
 ## JN-7: JOB_METADATA_CONSISTENT
-The `job.json` metadata file must reflect the current job status and latest checkpoint filename. It is updated atomically alongside each checkpoint write. A stale `job.json` that references a rotated-out checkpoint is a bug.
+Publish complete versioned job metadata and compatible numbered checkpoints for the CNC Platform. Readers validate references against committed records. Publish or reconstruct metadata from committed state and preserve referenced records through rotation.
 
 ## JN-8: FILE_HASH_IDENTITY
-Job metadata records the SHA-256 hash of the G-code file at job start. On recovery, the file hash must be verified — if the file has changed since the job started, recovery must warn the operator and require explicit confirmation.
+Record the SHA-256 of the staged G-code bytes at run start and verify the bytes chosen for recovery before controller action. A mismatch blocks recovery for that run.
