@@ -25,7 +25,7 @@ SentinelSender is designed to preserve the information needed to make that decis
                |                 |                 |
          GRBL session       Checkpoints      UPS / power events
                |
-          USB serial / TCP
+             USB serial
                |
         GRBL / grblHAL CNC
 ~~~
@@ -36,7 +36,7 @@ A persistent service owns the controller connection and coordinates machine comm
 
 ### Machine Connection and Control
 
-- Connect to GRBL and grblHAL controllers over USB serial or TCP.
+- Connect to GRBL and grblHAL controllers over USB serial.
 - Identify controller capabilities and report connection, readiness, machine state, and alarms.
 - Provide commands for homing, unlocking, jogging and jog cancellation, setting work zero, status queries, and job control.
 - Support feed hold, resume, stop, and abort with explicit results.
@@ -118,7 +118,7 @@ Machine profiles define connection details, working limits, and controller-speci
 
 SentinelSender uses system settings and machine profiles to configure:
 
-- Serial or TCP connection details and controller capabilities.
+- USB serial connection details and controller capabilities.
 - Machine dimensions, working coordinates, and safe movement limits.
 - Job streaming, status reporting, and checkpoint intervals.
 - Journal retention and storage locations.

@@ -9,7 +9,7 @@ Each invariant has a unique ID: `PREFIX-N`. The prefix identifies the subsystem.
 These apply to every subsystem.
 
 ### GA-1: FROZEN_DATACLASSES
-All dataclasses that represent data records — values that cross subsystem boundaries, are persisted to disk, or are compared across sessions — must be frozen. Use `replace()` to produce modified copies. Never use `object.__setattr__()` to work around this. Internal accumulators and mutable controller state, including the simulator's live controller state, are exempt.
+All dataclasses that represent data records — values that cross subsystem boundaries, are persisted to disk, or are compared across sessions — must be frozen. Use `replace()` to produce modified copies. Never use `object.__setattr__()` to work around this. Internal accumulators and mutable controller state are exempt.
 
 ### GA-2: MILLIMETERS
 All linear dimensions are in millimeters. All feed rates are in mm/min. No implicit unit conversions — if a value arrives in inches, convert at the system boundary and annotate the conversion.
@@ -34,4 +34,3 @@ The system must never put the machine in a state the operator cannot recover fro
 | All position handling | [coordinates.md](coordinates.md) | CO |
 | `sentinel/power/` | [power.md](power.md) | PW |
 | `sentinel/display.py`, `sentinel/tui.py` | [display.md](display.md) | DI |
-| `grblsim/` | [serial.md](serial.md) | SE (simulator enforces sender-facing invariants) |

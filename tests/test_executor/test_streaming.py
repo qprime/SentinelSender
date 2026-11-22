@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
+from unittest.mock import Mock
 
 from sentinel.config import Config, JournalConfig
-from sentinel.executor.grbl import GrblConnection
+from sentinel.executor.grbl import GrblConnection, MachineStatus, Position
 from sentinel.executor.state_machine import ExecutorState
 from sentinel.executor.streaming import StreamingJob, file_sha256
-from sentinel.executor.transport import TcpSerialAdapter
 
 if TYPE_CHECKING:
     from sentinel.executor.streaming import JobResult
@@ -29,13 +30,23 @@ def _make_config(tmp_path: Path, checkpoint_interval: int = 50) -> Config:
     )
 
 
+def _connection(state: str = "Idle") -> Mock:
+    connection = Mock(spec=GrblConnection)
+    connection.buffer_available = GrblConnection.RX_BUFFER_SIZE
+    connection.read_response.return_value = "ok"
+    connection.query_status.return_value = MachineStatus(
+        state=state,
+        machine_position=Position(10.0, 20.0, -5.0),
+        work_position=Position(8.0, 17.0, -4.0),
+    )
+    return connection
+
+
 async def _run_job(
-    simulator_port: int,
     tmp_path: Path,
     checkpoint_interval: int = 50,
 ) -> tuple[StreamingJob, JobResult]:
-    adapter = TcpSerialAdapter("127.0.0.1", simulator_port)
-    conn = GrblConnection(adapter)
+    conn = _connection()
     config = _make_config(tmp_path, checkpoint_interval=checkpoint_interval)
     job = StreamingJob(
         connection=conn,
@@ -44,18 +55,18 @@ async def _run_job(
         journal_dir=config.journal.directory,
     )
     result = await job.run()
-    await asyncio.to_thread(adapter.close)
+
     return job, result
 
 
 class TestStreamingJobBasic:
-    async def test_streams_sample_nc_to_completion(self, simulator_port: int, tmp_path: Path) -> None:
-        _, result = await _run_job(simulator_port, tmp_path)
+    async def test_streams_sample_nc_to_completion(self, tmp_path: Path) -> None:
+        _, result = await _run_job(tmp_path)
         assert result.completed is True
         assert result.lines_acknowledged == 20
 
-    async def test_journal_created_on_run(self, simulator_port: int, tmp_path: Path) -> None:
-        _, result = await _run_job(simulator_port, tmp_path)
+    async def test_journal_created_on_run(self, tmp_path: Path) -> None:
+        _, result = await _run_job(tmp_path)
         job_dir = tmp_path / "journals" / result.job_id
         job_json = job_dir / "job.json"
         assert job_json.exists()
@@ -63,15 +74,15 @@ class TestStreamingJobBasic:
         assert data["status"] == "completed"
         assert str(SAMPLE_NC) in data["file_path"]
 
-    async def test_checkpoints_written_at_interval(self, simulator_port: int, tmp_path: Path) -> None:
-        _, result = await _run_job(simulator_port, tmp_path, checkpoint_interval=5)
+    async def test_checkpoints_written_at_interval(self, tmp_path: Path) -> None:
+        _, result = await _run_job(tmp_path, checkpoint_interval=5)
         job_dir = tmp_path / "journals" / result.job_id
         checkpoints = sorted(job_dir.glob("checkpoint_*.json"))
         checkpoints = [c for c in checkpoints if c.name != "checkpoint_latest.json"]
         assert len(checkpoints) >= 3
 
-    async def test_file_hash_recorded(self, simulator_port: int, tmp_path: Path) -> None:
-        _, result = await _run_job(simulator_port, tmp_path)
+    async def test_file_hash_recorded(self, tmp_path: Path) -> None:
+        _, result = await _run_job(tmp_path)
         job_dir = tmp_path / "journals" / result.job_id
         data = json.loads((job_dir / "job.json").read_text())
         expected_hash = file_sha256(SAMPLE_NC)
@@ -79,9 +90,8 @@ class TestStreamingJobBasic:
 
 
 class TestStreamingJobPause:
-    async def test_pause_stops_job(self, simulator_port: int, tmp_path: Path) -> None:
-        adapter = TcpSerialAdapter("127.0.0.1", simulator_port)
-        conn = GrblConnection(adapter)
+    async def test_pause_stops_job(self, tmp_path: Path) -> None:
+        conn = _connection("Hold:0")
         config = _make_config(tmp_path, checkpoint_interval=1000)
         job = StreamingJob(
             connection=conn,
@@ -92,14 +102,13 @@ class TestStreamingJobPause:
 
         job._pause_event.set()
         result = await job.run()
-        await asyncio.to_thread(adapter.close)
+
 
         assert result.completed is False
         assert result.final_state == ExecutorState.PAUSED
 
-    async def test_pause_writes_checkpoint(self, simulator_port: int, tmp_path: Path) -> None:
-        adapter = TcpSerialAdapter("127.0.0.1", simulator_port)
-        conn = GrblConnection(adapter)
+    async def test_pause_writes_checkpoint(self, tmp_path: Path) -> None:
+        conn = _connection("Hold:0")
         config = _make_config(tmp_path, checkpoint_interval=1000)
         job = StreamingJob(
             connection=conn,
@@ -110,7 +119,7 @@ class TestStreamingJobPause:
 
         job._pause_event.set()
         result = await job.run()
-        await asyncio.to_thread(adapter.close)
+
 
         job_dir = tmp_path / "journals" / result.job_id
         latest = job_dir / "checkpoint_latest.json"
@@ -120,13 +129,31 @@ class TestStreamingJobPause:
 
 
 class TestStreamingJobStatus:
-    async def test_status_loop_updates_position(self, simulator_port: int, tmp_path: Path) -> None:
-        job, result = await _run_job(simulator_port, tmp_path)
-        assert result.completed is True
-        assert job.last_status is not None
+    async def test_status_loop_updates_position(self, tmp_path: Path) -> None:
+        config = _make_config(tmp_path)
+        connection = _connection()
+        position_reported = asyncio.Event()
+        display = Mock()
+        display.on_position.side_effect = lambda _: position_reported.set()
+        job = StreamingJob(
+            connection=connection,
+            gcode_path=SAMPLE_NC,
+            config=config,
+            journal_dir=config.journal.directory,
+            display=display,
+        )
 
-    async def test_checkpoint_contains_position(self, simulator_port: int, tmp_path: Path) -> None:
-        _, result = await _run_job(simulator_port, tmp_path, checkpoint_interval=5)
+        status_task = asyncio.create_task(job._status_loop())
+        try:
+            await asyncio.wait_for(position_reported.wait(), timeout=2)
+            assert job.last_status == connection.query_status.return_value
+        finally:
+            status_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await status_task
+
+    async def test_checkpoint_contains_position(self, tmp_path: Path) -> None:
+        _, result = await _run_job(tmp_path, checkpoint_interval=5)
         job_dir = tmp_path / "journals" / result.job_id
         latest = job_dir / "checkpoint_latest.json"
         assert latest.is_symlink()
@@ -136,14 +163,14 @@ class TestStreamingJobStatus:
 
 
 class TestStreamingJobCompletion:
-    async def test_normal_completion_result(self, simulator_port: int, tmp_path: Path) -> None:
-        _, result = await _run_job(simulator_port, tmp_path)
+    async def test_normal_completion_result(self, tmp_path: Path) -> None:
+        _, result = await _run_job(tmp_path)
         assert result.completed is True
         assert result.final_state == ExecutorState.STOPPED
         assert result.error is None
 
-    async def test_job_metadata_status_completed(self, simulator_port: int, tmp_path: Path) -> None:
-        _, result = await _run_job(simulator_port, tmp_path)
+    async def test_job_metadata_status_completed(self, tmp_path: Path) -> None:
+        _, result = await _run_job(tmp_path)
         job_dir = tmp_path / "journals" / result.job_id
         data = json.loads((job_dir / "job.json").read_text())
         assert data["status"] == "completed"
@@ -182,13 +209,11 @@ class _RecordingDisplay:
 
 
 async def _run_job_with_display(
-    simulator_port: int,
     tmp_path: Path,
     checkpoint_interval: int = 50,
     gcode_path: Path = SAMPLE_NC,
 ) -> tuple[StreamingJob, JobResult, _RecordingDisplay]:
-    adapter = TcpSerialAdapter("127.0.0.1", simulator_port)
-    conn = GrblConnection(adapter)
+    conn = _connection()
     config = _make_config(tmp_path, checkpoint_interval=checkpoint_interval)
     display = _RecordingDisplay()
     job = StreamingJob(
@@ -199,44 +224,43 @@ async def _run_job_with_display(
         display=display,
     )
     result = await job.run()
-    await asyncio.to_thread(adapter.close)
+
     return job, result, display
 
 
 class TestStreamingJobDisplay:
-    async def test_events_emitted_during_streaming(self, simulator_port: int, tmp_path: Path) -> None:
-        _, result, display = await _run_job_with_display(simulator_port, tmp_path, checkpoint_interval=5)
+    async def test_events_emitted_during_streaming(self, tmp_path: Path) -> None:
+        _, result, display = await _run_job_with_display(tmp_path, checkpoint_interval=5)
         assert result.completed is True
         assert len(display.progress_events) > 0
         assert display.complete_event is not None
         assert display.closed is True
 
-    async def test_progress_total_is_sendable_count(self, simulator_port: int, tmp_path: Path) -> None:
+    async def test_progress_total_is_sendable_count(self, tmp_path: Path) -> None:
         from sentinel.display import ProgressEvent
 
-        _, result, display = await _run_job_with_display(simulator_port, tmp_path)
+        _, result, display = await _run_job_with_display(tmp_path)
         progress_events = [e for e in display.progress_events if isinstance(e, ProgressEvent)]
         assert len(progress_events) > 0
         for event in progress_events:
             assert event.total_lines == 20
 
-    async def test_complete_event_final_state_is_string(self, simulator_port: int, tmp_path: Path) -> None:
+    async def test_complete_event_final_state_is_string(self, tmp_path: Path) -> None:
         from sentinel.display import CompleteEvent
 
-        _, _, display = await _run_job_with_display(simulator_port, tmp_path)
+        _, _, display = await _run_job_with_display(tmp_path)
         assert isinstance(display.complete_event, CompleteEvent)
         assert isinstance(display.complete_event.final_state, str)
         assert display.complete_event.final_state == "stopped"
 
-    async def test_display_close_called_on_success(self, simulator_port: int, tmp_path: Path) -> None:
-        _, _, display = await _run_job_with_display(simulator_port, tmp_path)
+    async def test_display_close_called_on_success(self, tmp_path: Path) -> None:
+        _, _, display = await _run_job_with_display(tmp_path)
         assert display.closed is True
 
-    async def test_default_display_is_null_display(self, simulator_port: int, tmp_path: Path) -> None:
+    async def test_default_display_is_null_display(self, tmp_path: Path) -> None:
         from sentinel.display import NullDisplay
 
-        adapter = TcpSerialAdapter("127.0.0.1", simulator_port)
-        conn = GrblConnection(adapter)
+        conn = _connection()
         config = _make_config(tmp_path)
         job = StreamingJob(
             connection=conn,
@@ -245,16 +269,15 @@ class TestStreamingJobDisplay:
             journal_dir=config.journal.directory,
         )
         assert isinstance(job._display, NullDisplay)
-        await asyncio.to_thread(adapter.close)
 
-    async def test_checkpoint_events_emitted(self, simulator_port: int, tmp_path: Path) -> None:
-        _, result, display = await _run_job_with_display(simulator_port, tmp_path, checkpoint_interval=5)
+
+    async def test_checkpoint_events_emitted(self, tmp_path: Path) -> None:
+        _, result, display = await _run_job_with_display(tmp_path, checkpoint_interval=5)
         assert result.completed is True
         assert len(display.checkpoint_events) > 0
 
-    async def test_checkpoint_event_on_pause(self, simulator_port: int, tmp_path: Path) -> None:
-        adapter = TcpSerialAdapter("127.0.0.1", simulator_port)
-        conn = GrblConnection(adapter)
+    async def test_checkpoint_event_on_pause(self, tmp_path: Path) -> None:
+        conn = _connection("Hold:0")
         config = _make_config(tmp_path, checkpoint_interval=1000)
         display = _RecordingDisplay()
         job = StreamingJob(
@@ -266,7 +289,7 @@ class TestStreamingJobDisplay:
         )
         job._pause_event.set()
         result = await job.run()
-        await asyncio.to_thread(adapter.close)
+
 
         assert result.final_state == ExecutorState.PAUSED
         from sentinel.display import CheckpointEvent
@@ -276,23 +299,23 @@ class TestStreamingJobDisplay:
         ]
         assert len(pause_checkpoints) >= 1
 
-    async def test_operation_labels_emitted(self, simulator_port: int, tmp_path: Path) -> None:
+    async def test_operation_labels_emitted(self, tmp_path: Path) -> None:
         with_labels = FIXTURES_DIR / "with_labels.nc"
-        _, result, display = await _run_job_with_display(simulator_port, tmp_path, gcode_path=with_labels)
+        _, result, display = await _run_job_with_display(tmp_path, gcode_path=with_labels)
         assert result.completed is True
         assert "profile_outline" in display.operation_labels
         assert "pocket_3" in display.operation_labels
 
-    async def test_natural_language_comments_not_emitted(self, simulator_port: int, tmp_path: Path) -> None:
+    async def test_natural_language_comments_not_emitted(self, tmp_path: Path) -> None:
         with_labels = FIXTURES_DIR / "with_labels.nc"
-        _, result, display = await _run_job_with_display(simulator_port, tmp_path, gcode_path=with_labels)
+        _, result, display = await _run_job_with_display(tmp_path, gcode_path=with_labels)
         assert result.completed is True
         for label in display.operation_labels:
             assert " " not in label
 
-    async def test_quiet_flag_uses_null_display(self) -> None:
+    def test_cli_accepts_quiet_flag(self, sample_gcode: Path) -> None:
         from sentinel.cli import _build_parser
 
         parser = _build_parser()
-        args = parser.parse_args(["run", "--quiet", "fixtures/sample.nc"])
+        args = parser.parse_args(["run", "--quiet", str(sample_gcode)])
         assert args.quiet is True

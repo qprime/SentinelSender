@@ -13,12 +13,10 @@ dependencies = [
 
 [project.optional-dependencies]
 nut = ["nut2>=2.2"]
-sim = []
 dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "pytest-cov>=5.0", "mypy>=1.10"]
 
 [project.scripts]
 sentinel-send = "sentinel.cli:main"
-grblsim = "grblsim.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -42,7 +40,6 @@ max-complexity = 10
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-markers = ["simulator: grblsim tests (deselect with -m 'not simulator')"]
 
 [tool.mypy]
 strict = true

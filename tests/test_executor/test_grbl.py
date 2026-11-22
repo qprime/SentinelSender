@@ -142,3 +142,36 @@ class TestWcoComputation:
         status = conn._parse_status("<Run|MPos:10.000,10.000,10.000|Bf:15,128>")
         assert status is not None
         assert status.work_position is None
+
+
+def test_connect_reads_controller_banner() -> None:
+    port = MagicMock()
+    port.readline.return_value = b"Grbl 1.1f ['$' for help]\r\n"
+    connection = GrblConnection(port)
+
+    assert connection.connect() == "Grbl 1.1f ['$' for help]"
+    port.write.assert_called_once_with(b"\r\n\r\n")
+
+
+def test_acknowledgment_releases_pending_bytes() -> None:
+    port = MagicMock()
+    port.readline.return_value = b"ok\r\n"
+    connection = GrblConnection(port)
+
+    connection.send_line("G90")
+    assert connection.pending_count == 1
+    assert connection.buffer_available == 124
+    assert connection.read_response() == "ok"
+    assert connection.pending_count == 0
+    assert connection.buffer_available == 128
+    port.write.assert_called_once_with(b"G90\n")
+
+
+def test_feed_hold_and_resume_write_realtime_bytes() -> None:
+    port = MagicMock()
+    connection = GrblConnection(port)
+
+    connection.feed_hold()
+    connection.resume()
+
+    assert [call.args[0] for call in port.write.call_args_list] == [b"!", b"~"]

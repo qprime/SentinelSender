@@ -7,7 +7,7 @@ the Python prototype; the following work delivers the C++ implementation.
 
 Implement a C++20 machine service and CLI for the Raspberry Pi with:
 
-- GRBL/grblHAL communication over serial and TCP, with capability reporting.
+- GRBL/grblHAL communication over USB serial, with capability reporting.
 - Job execution, machine commands, status, progress, alarms, and structured results.
 - Validated configuration, machine profiles, and durable execution journals.
 - C++ NUT/UPS monitoring and controlled power-event interruption.
@@ -17,8 +17,7 @@ Implement a C++20 machine service and CLI for the Raspberry Pi with:
 - C++ reduced-feed soft resume and restoration of programmed feed.
 - Run identifiers and events for Sentinel Live and Sentinel Sensor.
 
-The deployed Sender service and CLI use C++. The external simulator and policy
-compiler are development tools.
+The deployed Sender service and CLI use C++. The policy compiler is a development tool.
 
 ## Architecture
 
@@ -33,13 +32,14 @@ commands / jobs / journal / power / recovery
         |
 single-owner GRBL session
         |
-USB serial or TCP controller
+USB serial controller
 ```
 
 One asynchronous session owns controller reads and writes. Its decoder routes
 acknowledgments, status, alarms, and connection events. Storage and UPS queries
 run outside the controller I/O executor with bounded work and deadlines.
-The CLI and passive displays consume stable results and events.
+The CLI and passive displays consume stable results and events. The first C++
+release uses USB serial. TCP can be added when a networked controller needs it.
 
 Sender publishes run context for Sensor's data association. Sensor owns sensor
 adapters, acquisition, and forwarding.
@@ -87,7 +87,7 @@ Every issue includes implementation, tests, and documentation for its deliverabl
 | [#15](https://github.com/qprime/SentinelSender/issues/15) | Execution contracts and invariant mapping | — |
 | [#23](https://github.com/qprime/SentinelSender/issues/23) | Policy compiler adoption and generation/review artifacts | #15 |
 | [#16](https://github.com/qprime/SentinelSender/issues/16) | C++20 build, pinned dependencies, test harness, and CI | #15, #23 |
-| [#17](https://github.com/qprime/SentinelSender/issues/17) | Single-owner GRBL session and serial/TCP transports | #16 |
+| [#17](https://github.com/qprime/SentinelSender/issues/17) | Single-owner GRBL session over USB serial | #16 |
 | [#18](https://github.com/qprime/SentinelSender/issues/18) | Jobs, configuration, modal state, and durable journals | #17 |
 | [#19](https://github.com/qprime/SentinelSender/issues/19) | Machine service, command catalog, CLI, and events | #17, #18 |
 | [#20](https://github.com/qprime/SentinelSender/issues/20) | C++ UPS monitoring and power-event handling | #17, #18, #19 |
@@ -96,8 +96,7 @@ Every issue includes implementation, tests, and documentation for its deliverabl
 
 Related work is completed by its owning stage:
 [#8](https://github.com/qprime/SentinelSender/issues/8) file identity and [#9](https://github.com/qprime/SentinelSender/issues/9) soft resume in #21;
-[#12](https://github.com/qprime/SentinelSender/issues/12) machine verbs in #19;
-[#13](https://github.com/qprime/SentinelSender/issues/13) simulator extraction in #22.
+[#12](https://github.com/qprime/SentinelSender/issues/12) machine verbs in #19.
 
 ## Contracts and compatibility
 
@@ -153,23 +152,19 @@ The audit identified the following behavior for the C++ contracts and tests:
 
 ## Verification and cutover
 
-Planning validation at the reference baseline recorded:
+#16 establishes reproducible CTest presets. Use three kinds of evidence:
 
-- 229 collected Python tests.
-- 196 passing tests in 16.44 seconds with streaming and TCP integration modules
-  excluded; 13 TCP integration tests passed separately in 0.22 seconds.
-- The full run stalled after 66 passing tests around streaming/pause and was
-  stopped. The 20-test streaming module requires bounded baseline verification.
-- macOS test environment: Python 3.14.7, pytest 9.2.0,
-  pytest-asyncio 1.5.0, pyserial 3.5; an async fixture loop-scope deprecation
-  warning was observed.
-- Pi inspection: Debian 13.7 Trixie ARM64, GCC 14.2.0, Python 3.13.5; CMake
-  installation is part of build setup.
-
-#16 establishes reproducible build/test presets with pinned dependencies.
-Scripted peers supply fragmented I/O, delayed replies, jog behavior, and fault
-cases. The independent simulator supplies ordinary protocol integration;
-its current instantaneous motion model provides limited execution-timing evidence.
+- **Calculations and boundaries.** Check unit conversion, coordinate offsets,
+  travel and clearance checks, buffer byte counts, rewind line selection,
+  and soft-resume distance against independently calculated values. Include
+  inputs on both sides of limits and incomplete or invalid inputs.
+- **Controller replies and files.** Feed recorded replies and explicit event
+  sequences directly into the parser and job state logic. Cover fragmented
+  replies, delayed acknowledgments, a later Idle report, alarms, and disconnects.
+  Use temporary directories and known JSON fixtures for checkpoint publication,
+  restart scanning, file identity, and existing journal consumers.
+- **Real hardware.** Verify USB serial, firmware behavior, physical travel and
+  axis direction, interruption, and recovery on the Genmitsu with an operator present.
 
 The [Genmitsu lab notes](../README.md#genmitsu-lab-notes) record direct controller
 tests, including axis observations, a delayed arc acknowledgment, and an Idle
