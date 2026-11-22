@@ -10,11 +10,11 @@ The first release runs one machine in one Pi service, with a thin CLI. These uni
 | --- | --- | --- | --- |
 | Controller session | Own one controller connection, parse replies, pair line responses, and manage connection epochs and realtime priority. | Open/close, discover capabilities, submit a line or realtime control, request an observation, and emit controller events. | An asynchronous byte stream and controller dialect rules. |
 | Machine configuration | Load and validate Sender settings, machine profile, limits, motion prerequisites, and power and recovery settings. | Load a validated settings snapshot with field-level errors. | TOML and platform-provided paths. |
-| Program | Stage and identify program bytes, preserve physical line numbers, and analyze modal state and supported motion. | Open a staged program, look up the next sendable line, and reconstruct context or path geometry at a boundary. | Files, SHA-256, and the defined G-code subset. |
+| Program | Stage and identify program bytes, preserve physical line numbers, and analyze modal state and supported motion. | Open a staged program, look up the next sendable line, and calculate distance for supported re-entry blocks. | Files, SHA-256, and the defined G-code subset. |
 | Job engine | Track a run, sent and accepted lines, completed boundaries, and terminal outcomes. | Start a staged program, consume events and operator intents, and produce a run snapshot and requested actions. | Program, validated settings, and typed controller observations. |
 | Journal | Publish durable job and checkpoint records and recover the newest valid records after restart. Publish the CNC Platform read interface. | Publish a snapshot or event, list and load records, and return a durability result. | Filesystem and versioned record data from the service. |
 | Power monitor and policy | Read NUT, track UPS and monitor health, and propose an interruption based on verified machine state. | Emit UPS observations and evaluate the interruption steps available for a typed machine snapshot. | NUT, power settings, and controller and drive-power observations. |
-| Recovery planner | Assess a checkpoint, choose a rewind target, reconstruct state, and propose a verifiable recovery and soft-resume plan. | Assess a staged program and checkpoint, return a plan with blockers or reasons, and calculate the reduced-feed segment. | Program, journal records, settings, and current machine observations. |
+| Recovery planner | Assess recorded checkpoints, restore the selected context, and propose a verifiable recovery and soft-resume plan. | Assess a staged program and checkpoint, return a plan with blockers or reasons, and calculate the reduced-feed segment. | Program, journal records, settings, and current machine observations. |
 | Machine service | Arbitrate machine commands and execute job, power, and approved recovery actions in order. Own the local endpoint and publish results and events. | Discover capabilities and commands, submit and query requests, read snapshots, and subscribe to events. | All units above, local IPC, and Pi installation settings. |
 | CLI and display | Translate operator inputs into service requests and present results or progress. | Local command-line arguments, exit status, JSON results, and human output. | The versioned service interface, shared with Sentinel Live. |
 
@@ -35,9 +35,10 @@ The session owns protocol framing across arbitrary read boundaries, dialect dete
 - Completion and checkpoint decisions use observations from the current controller epoch. Journal writes and NUT polling run outside the controller I/O path with bounded queues or deadlines. An interrupted durable write or timed-out NUT query must leave the controller responsive.
 - Sentinel Live uses the same capability and command interface as the CLI. Sentinel Sensor consumes stable run IDs and events. CNC Platform reads durable records. Client or display lag stays outside the motion path.
 
-## Decisions for review
+## Approved scope
 
-1. Agree on the [initial recovery scope](execution.md#recovery-rewind-and-soft-resume) when #21 starts. Verified checkpoint targets and whole-block reduced-feed re-entry are simpler first-release options. The current contract also describes verified source-line targets and exact feed restoration. Agree on either scope change before implementation.
-2. Read new journals with the actual CNC Platform reader before freezing the schema. Use one on-disk format. If the reader requires a transition, decide whether to update it with Sender or produce a compatibility projection.
+The owner approved recovery from verified checkpoints and reduced-feed re-entry in whole cutting blocks. See the [recovery contract](execution.md#recovery-rewind-and-soft-resume). Agree on implementation details, including checkpoint cadence for long jobs, when #21 starts.
 
-After owner review, [#23](https://github.com/qprime/SentinelSender/issues/23) uses the approved boundaries as policy context. [#16](https://github.com/qprime/SentinelSender/issues/16) then scaffolds the agreed units. Each component issue begins by agreeing on its implementation scope with the owner.
+In #18, read new journals with the actual CNC Platform reader before freezing the schema. Use one on-disk format. If the reader requires a transition, decide whether to update it with Sender or produce a compatibility projection.
+
+With the architecture reviewed, [#23](https://github.com/qprime/SentinelSender/issues/23) uses the approved boundaries as policy context. [#16](https://github.com/qprime/SentinelSender/issues/16) then scaffolds the agreed units. Each component issue begins by agreeing on its implementation scope with the owner.

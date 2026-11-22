@@ -18,7 +18,7 @@ Rotation preserves the newest valid records and any checkpoint referenced by pub
 Record MPos, WPos, effective WCO, and position confidence with the evidence applicable to the boundary. Derive a missing frame only from a verified transform. Unknown positions stay explicitly unknown and block recovery until a usable reference is verified.
 
 ## JN-6: REWIND_CONTEXT
-Record the confirmed-completed source boundary and enough program and modal context to determine eligible replay points. Recent acknowledgments can supply diagnostic context. Only proven completed motion determines eligibility.
+Record the completed source line, verified position, and restorable modal context for every eligible checkpoint. Rewind selects a recorded checkpoint with proven completed motion, and replay starts at the next sendable line.
 
 ## JN-7: JOB_METADATA_CONSISTENT
 Publish complete versioned job metadata and compatible numbered checkpoints for the CNC Platform. Readers validate references against committed records. Publish or reconstruct metadata from committed state and preserve referenced records through rotation.

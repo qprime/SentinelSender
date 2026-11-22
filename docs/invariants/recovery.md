@@ -12,7 +12,7 @@ Measure drift in a verified work frame with the configured tolerance. Excess dri
 Establish the machine reference if lost. Restore or verify the selected work frame and applicable offsets against the current setup before comparing positions or moving. Verify Z with a trustworthy reference or operator check when needed.
 
 ## RC-4: MOTION_CONTEXT_BEFORE_MOVE
-Establish verified offsets and an explicit known modal context before generated repositioning. Reconstruct and apply the replay target's modes and feed before replay. Spindle intent remains data until separately authorized.
+Establish verified offsets and an explicit known modal context before generated repositioning. Verify and apply the selected checkpoint's recorded modes and feed before replay. Spindle intent remains data until separately authorized.
 
 ## RC-5: CLEARANCE_BEFORE_TRAVERSE
 After setup is verified, move to approved Z clearance before generated XY repositioning. Verify bounds and clearance before the approach. Homing and setup verification are separate approved operations.
@@ -21,7 +21,7 @@ After setup is verified, move to approved Z clearance before generated XY reposi
 Require separate operator authorization before spindle startup. Wait the configured warm-up before cutting and record the outcome.
 
 ## RC-7: SOFT_RESUME_FEED
-When selected, reduce the active programmed cutting feed over the configured distance of supported cutting motion. Exclude rapids. Restore programmed feed at the verified distance boundary and reject plans with unsupported geometry or feed modes.
+When selected, reduce the active programmed cutting feed for whole supported cutting blocks until the configured minimum distance is reached. Exclude rapids and repositioning. Restore programmed feed before the next cutting block. Preserve motion geometry and reject plans with unsupported geometry or feed modes.
 
 ## RC-8: FILE_INTEGRITY
 Verify the staged program against the recorded SHA-256 before controller action. A mismatch makes the existing run ineligible for recovery. The operator can supply the matching program or start a new run.

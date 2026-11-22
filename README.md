@@ -76,7 +76,7 @@ SentinelSender uses the same recovery workflow after a power interruption, opera
 1. **Assess the interruption.** Inspect the journal, verify the G-code file, and determine which controller state and execution progress can be trusted.
 2. **Reestablish coordinates.** Rehome if machine position is uncertain. Restore or verify work offsets before positioning the tool.
 3. **Verify Z.** Use trustworthy saved references when available. A permanently mounted Z tool setter can provide an additional measurement, but Z probing is optional, including after a power interruption. Require operator verification when Z cannot otherwise be established reliably.
-4. **Select a recovery point.** Choose an earlier checkpoint whose associated motion is known to have completed, with a configurable replay margin.
+4. **Select a recovery point.** Use the latest eligible checkpoint or pick an earlier one to replay more of the program. The operator can also restart the job from the beginning.
 5. **Reposition.** With the machine setup verified, raise Z to a safe clearance height, traverse directly to the checkpoint's XY position, and approach the previously machined Z position under controlled motion.
 6. **Resume cutting.** Restore modal context, obtain operator authorization for spindle startup and warm-up, replay the selected completed toolpath, and continue into the unfinished portion of the job.
 
@@ -84,10 +84,9 @@ Recovery produces an inspectable plan for operator approval before executing mac
 
 ### Rewind and Soft Resume
 
-- Rewind execution to an earlier confirmed-completed point without retracing the whole job from its beginning.
-- Reconstruct the G-code modal state at that point, including units, offsets, distance mode, spindle settings, and feed rate.
-- Replay a configurable amount of previously completed toolpath before reaching uncut material.
-- Optionally use a reduced feed rate during re-entry for a configured distance, then restore the programmed feed rate.
+- Rewind to an earlier verified checkpoint and restore its recorded modal state, including units, offsets, distance mode, spindle settings, and feed rate.
+- Replay from the next sendable line and follow the original toolpath.
+- Optionally run at reduced feed for at least the configured re-entry distance, then restore the programmed feed at a cutting-block boundary.
 
 ### Commands, Status, and Integration
 

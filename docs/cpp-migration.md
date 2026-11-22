@@ -12,7 +12,7 @@ Implement a C++20 machine service and CLI for the Raspberry Pi with:
 - C++ NUT/UPS monitoring and controlled power-event interruption.
 - C++ checkpoint recovery with file/position verification, operator approval,
   supported retract/repositioning, spindle authorization, and warm-up.
-- C++ rewind with state reconstructed at the selected target.
+- C++ rewind to a verified checkpoint with its recorded state restored.
 - C++ reduced-feed soft resume and restoration of programmed feed.
 - Run identifiers and events for Sentinel Live and Sentinel Sensor.
 
@@ -107,8 +107,8 @@ Power handling uses a controller/profile-specific plan based on confirmed hold,
 known queue state, valid position/modes, and durable checkpoint publication.
 Recovery planning produces an inspectable result before execution. Mode/offset
 restoration precedes generated motion; spindle start has separate operator
-authorization. Rewind reconstructs context at its selected source boundary.
-Soft resume applies reduced feed over the configured supported re-entry distance.
+authorization. Rewind restores the selected checkpoint's recorded context.
+Soft resume runs whole cutting blocks at reduced feed until the configured minimum distance is reached.
 
 The CNC Platform's
 [sentinel_journal.py](https://github.com/qprime/tennecnc-platform/blob/main/src/tennecnc/infra/sentinel_journal.py)
@@ -139,8 +139,8 @@ The audit identified the following behavior for the C++ contracts and tests:
 #16 establishes reproducible CTest presets. Use three kinds of evidence:
 
 - **Calculations and boundaries.** Check unit conversion, coordinate offsets,
-  travel and clearance checks, buffer byte counts, rewind line selection,
-  and soft-resume distance against independently calculated values. Include
+  travel and clearance checks, buffer byte counts, checkpoint and replay line selection,
+  and soft-resume block distance against independently calculated values. Include
   inputs on both sides of limits and incomplete or invalid inputs.
 - **Controller replies and files.** Feed recorded replies and explicit event
   sequences directly into the parser and job state logic. Cover fragmented
