@@ -171,6 +171,10 @@ Scripted peers supply fragmented I/O, delayed replies, jog behavior, and fault
 cases. The independent simulator supplies ordinary protocol integration;
 its current instantaneous motion model provides limited execution-timing evidence.
 
+The [Genmitsu lab notes](../README.md#genmitsu-lab-notes) record direct controller
+tests, including axis observations, a delayed arc acknowledgment, and an Idle
+report with drive power off. Use these as inputs to #15, #17, #19, and #20.
+
 #22 records supervised hardware evidence for connection, machine commands, a pen
 program, hold/resume, power interruption, recovery with rewind, and soft resume.
 Cutover includes the complete C++ feature matrix, journal compatibility,

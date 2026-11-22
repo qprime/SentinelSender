@@ -9,8 +9,7 @@
 ## Implementation
 
 - Make only changes required by the task.
-- Remove superseded implementations, tests, and tooling when replacing functionality. Git history retains previous versions.
-- Do not add parallel implementations or compatibility layers without an explicit requirement.
+- Remove superseded implementations, tests, and tooling at the documented cutover.
 - Follow the applicable project coding standards.
 - Keep detailed design and product documentation in their designated files.
 - Do not execute physical machine motion or recovery tests without operator authorization.

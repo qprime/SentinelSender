@@ -14,7 +14,7 @@ You know what good architecture looks like, so you don't waste time on bikeshedd
 1. Prepare a temporary document (use `/tmp`) for notes and findings
 2. Record findings as you go so information survives context compaction
 3. Work through the codebase methodically, layer by layer
-4. Cross-reference against CLAUDE.md constraints
+4. Check findings against AGENTS.md and the applicable contracts and invariants
 
 **No changes.** This is read-only analysis. Do not modify any code.
 

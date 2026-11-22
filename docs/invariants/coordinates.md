@@ -6,7 +6,7 @@ These invariants govern how positions are represented, compared, and transformed
 Machine position (MPos) and work position (WPos) are distinct coordinate frames and must never be conflated. MPos is absolute — referenced to the machine's home switches. WPos is relative — MPos minus the active WCS offset (G54, etc.). All application logic uses WPos unless explicitly working with machine limits or homing.
 
 ## CO-2: COMPARISON_IN_WPOS
-All position comparisons (drift checks, tolerance checks, checkpoint matching) use work coordinates. Machine coordinates shift when WCS offsets change — comparing MPos across sessions where G54 may have been re-applied produces meaningless results.
+Compare checkpoint and live positions in the same verified work coordinate frame. GRBL reports `WPos = MPos - WCO`. Changing the work offset changes WPos at a fixed MPos. Verify the work reference before interpreting the difference as position drift.
 
 ## CO-3: EUCLIDEAN_DISTANCE
 Position drift is measured as 3D Euclidean distance: `sqrt(dx² + dy² + dz²)`. Per-axis comparison is insufficient — a machine can be within tolerance on each axis individually but outside tolerance in 3D space.

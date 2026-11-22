@@ -9,13 +9,13 @@ Each invariant has a unique ID: `PREFIX-N`. The prefix identifies the subsystem.
 These apply to every subsystem.
 
 ### GA-1: FROZEN_DATACLASSES
-All dataclasses that represent data records — values that cross subsystem boundaries, are persisted to disk, or are compared across sessions — must be frozen. Use `replace()` to produce modified copies. Never use `object.__setattr__()` to work around this. Internal accumulators and mutable controller state (e.g., simulator internals) are exempt; see CLAUDE.md for scoped exemptions.
+All dataclasses that represent data records — values that cross subsystem boundaries, are persisted to disk, or are compared across sessions — must be frozen. Use `replace()` to produce modified copies. Never use `object.__setattr__()` to work around this. Internal accumulators and mutable controller state, including the simulator's live controller state, are exempt.
 
 ### GA-2: MILLIMETERS
 All linear dimensions are in millimeters. All feed rates are in mm/min. No implicit unit conversions — if a value arrives in inches, convert at the system boundary and annotate the conversion.
 
 ### GA-3: NO_COMMENTS
-Code is self-documenting through clear naming. No inline comments, no docstrings. Invariant files and CLAUDE.md are the documentation.
+Code is self-documenting through clear naming. No inline comments, no docstrings. Record behavioral requirements in the invariant files.
 
 ### GA-4: ATOMIC_WRITES
 Any file written to disk that must survive power loss uses atomic write: write to temporary file → `fsync` → rename. No exceptions.
