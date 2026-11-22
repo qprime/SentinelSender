@@ -1,0 +1,11 @@
+add_library(sentinel_machine STATIC controller_protocol.cpp controller_session.cpp)
+target_include_directories(sentinel_machine PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(sentinel_machine PUBLIC Boost::asio)
+sentinel_configure_target(sentinel_machine)
+
+if(BUILD_TESTING)
+    add_executable(sentinel_machine_tests controller_protocol_test.cpp controller_session_test.cpp)
+    target_link_libraries(sentinel_machine_tests PRIVATE sentinel_machine Catch2::Catch2WithMain)
+    sentinel_configure_target(sentinel_machine_tests)
+    catch_discover_tests(sentinel_machine_tests)
+endif()

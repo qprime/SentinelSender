@@ -7,5 +7,9 @@ target_link_libraries(sentinel_integration_tests PRIVATE
 sentinel_configure_target(sentinel_integration_tests)
 catch_discover_tests(sentinel_integration_tests)
 
+add_executable(sentinel_controller_probe controller_probe.cpp)
+target_link_libraries(sentinel_controller_probe PRIVATE sentinel_io)
+sentinel_configure_target(sentinel_controller_probe)
+
 add_test(NAME cli_help COMMAND sentinel-sender --help)
 add_test(NAME cli_version COMMAND sentinel-sender --version)

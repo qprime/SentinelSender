@@ -30,6 +30,8 @@ include(CTest)
 include(cmake/Dependencies.cmake)
 
 add_subdirectory(cli)
+add_subdirectory(machine)
+add_subdirectory(io)
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()

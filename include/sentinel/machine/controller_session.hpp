@@ -1,0 +1,134 @@
+#ifndef SENTINEL_MACHINE_CONTROLLER_SESSION_HPP
+#define SENTINEL_MACHINE_CONTROLLER_SESSION_HPP
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <variant>
+
+#include <boost/asio/any_io_executor.hpp>
+
+#include "sentinel/machine/byte_stream.hpp"
+#include "sentinel/machine/controller_protocol.hpp"
+
+namespace sentinel::machine {
+
+enum class SessionState : std::uint8_t { disconnected, probing, ready, suspended, faulted };
+enum class SessionReason : std::uint8_t {
+    none,
+    stopped,
+    io_error,
+    timeout,
+    status_timeout,
+    reply_timeout,
+    controller_reset,
+    controller_alarm,
+    program_error,
+    unsupported_firmware,
+    control_unavailable
+};
+
+enum class RealtimeCommand : std::uint8_t { hold, resume, reset };
+enum class PositionEvidence : std::uint8_t { unknown, reported };
+enum class LineResult : std::uint8_t {
+    queued,
+    acknowledged,
+    rejected,
+    late_acknowledged,
+    late_rejected,
+    invalid,
+    backpressure,
+    unavailable,
+    cancelled,
+    uncertain
+};
+
+struct LineId {
+    std::uint64_t value;
+    friend bool operator==(LineId, LineId) = default;
+};
+
+struct StatusRequestId {
+    std::uint64_t value;
+};
+
+struct SessionChange {
+    std::uint64_t epoch = 0;
+    SessionState state = SessionState::disconnected;
+    SessionReason reason = SessionReason::none;
+    boost::system::error_code error;
+};
+
+struct SessionNotice {
+    std::uint64_t epoch = 0;
+    SessionReason reason = SessionReason::none;
+    std::optional<StatusRequestId> request;
+};
+
+struct CapabilityObservation {
+    std::uint64_t epoch = 0;
+    ControllerCapabilities capabilities;
+    std::optional<std::size_t> receive_window;
+};
+
+struct StatusObservation {
+    std::uint64_t epoch = 0;
+    std::uint64_t sequence = 0;
+    std::chrono::steady_clock::time_point observed_at;
+    std::optional<StatusRequestId> request;
+    PositionEvidence position = PositionEvidence::unknown;
+    StatusReport report;
+};
+
+struct LineEvent {
+    std::uint64_t epoch = 0;
+    LineId line;
+    LineResult result;
+    std::optional<unsigned> controller_error;
+};
+
+using SessionEvent = std::variant<SessionChange, SessionNotice, CapabilityObservation,
+                                  StatusObservation, LineEvent, Alarm, Startup, ControllerMessage>;
+
+struct SessionOptions {
+    static constexpr std::chrono::seconds kDefaultReplyTimeout{10};
+    static constexpr std::size_t kDefaultLineBytes = 79;
+
+    std::chrono::milliseconds transport_timeout{std::chrono::seconds{2}};
+    std::chrono::milliseconds status_timeout{std::chrono::seconds{2}};
+    std::chrono::milliseconds reply_timeout{kDefaultReplyTimeout};
+    std::size_t max_line_bytes = kDefaultLineBytes;
+};
+
+class ControllerSession {
+ public:
+    using EventHandler = std::function<void(SessionEvent)>;
+
+    ControllerSession(const boost::asio::any_io_executor& executor,
+                      std::unique_ptr<ByteStream> stream, EventHandler events,
+                      SessionOptions options = {});
+    ~ControllerSession();
+
+    ControllerSession(const ControllerSession&) = delete;
+    ControllerSession& operator=(const ControllerSession&) = delete;
+    ControllerSession(ControllerSession&&) = delete;
+    ControllerSession& operator=(ControllerSession&&) = delete;
+
+    // Commands and observed events run on the session's serialized executor.
+    void open();
+    void close();
+    void submit_line(LineId line_id, std::string line);
+    void request_status(StatusRequestId request);
+    void send_realtime(RealtimeCommand command);
+
+ private:
+    class State;
+    std::shared_ptr<State> state_;
+};
+
+}  // namespace sentinel::machine
+
+#endif  // SENTINEL_MACHINE_CONTROLLER_SESSION_HPP

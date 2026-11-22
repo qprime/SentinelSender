@@ -1,0 +1,33 @@
+# GRBL controller session
+
+This is the controller-facing part of the [execution contract](execution.md) and [architecture](architecture.md#controller-connection). The machine layer owns framing and flow control. The I/O layer supplies a byte stream. One session serializes command decisions and owns one controller connection.
+
+## Connection and status
+
+- The first transport uses USB serial at 115200 baud, 8N1, with no hardware or software flow control. Choose the endpoint explicitly. The POSIX adapter requests exclusive access and clears hang-up-on-close. Startup sends only realtime status (`?`) and the read-only build query (`$I`), followed by a fresh status request. The controller can report an alarm or unverified position while its protocol is reachable.
+- The session discovers GRBL 1.1, the Genmitsu GD32 build observed in the lab, and grblHAL through build information. It retains advertised options and buffer sizes. Unknown firmware only reaches the discovery path. AltMill Ethernet and controller-specific extensions can use a later transport or dialect implementation.
+- Frame at LF, stripping an optional CR. Preserve split and combined replies, and discard an oversized frame through its next delimiter. Acknowledgments, alarms, status, startup banners, and bracketed build information are distinct. Preserve raw status and its optional XYZ and A, work offset, hold substate, and buffer fields.
+- Position evidence is either observed or unknown. The session exposes coordinates in the controller's reported units. Verified machine position and conversion based on reporting settings belong to the job and configuration layer. A live USB connection or Idle report alone cannot establish physical readiness.
+- Permit one outstanding status request. A timed-out request makes later status observations uncorrelated for the rest of the epoch. grblHAL status is also exposed without assigning it to a specific request, since configurations can emit unsolicited reports. The caller receives the observation time, sequence, and epoch.
+
+## Program lines and realtime control
+
+- Accept an ASCII program line without a terminator, subject to the configured line length. Reserve its encoded bytes with a trailing LF. System commands and realtime bytes use separate paths. The caller can offer a line again after backpressure. A line reported uncertain must never be offered as an automatic retry.
+- When the selected firmware reports a usable receive window, admit lines whose encoded bytes fit within the remaining capacity. If capacity is unavailable for a recognized dialect, admit one line at a time. Count the reservation through its FIFO `ok` or `error`. Live `Bf` observations leave send credit unchanged.
+- `ok` acknowledges the line. The job layer decides whether commanded motion was completed. An `error` releases the corresponding credit and suspends new program traffic. Keep the identity of lines already started so their replies can still be reported. Checkpoints and job-end decisions use independently verified controller state.
+- Realtime status, hold, resume, and reset are serialized as single bytes. A hold gates normal line writes and has priority at the next write boundary. The caller decides when to request resume. Held motion is confirmed by a corresponding fresh controller observation.
+
+## Failure and reconnect
+
+- A transport deadline, error, EOF, or incomplete write faults the link. An observed reset ends the active epoch. Pending lines that began transmission report uncertainty, and lines waiting to be written report cancellation. Ignore callbacks that arrive from a previous connection.
+- A line reply deadline suspends program admission and keeps the affected line identities. Late replies are reported as late outcomes. Realtime status and hold remain available on the open link. A fresh connection establishes a new epoch and repeats discovery. Resume and any replay require the caller's decision.
+
+## Verification
+
+CTest covers the protocol and the session using a controllable byte stream, including the three- and four-axis status formats, delayed arc acknowledgment, hold priority, byte-window exhaustion, single-line fallback, and interrupted writes. The optional bench check uses the C++ test executable and the lab machine's USB device. Verify the device is free and the machine is idle before opening it.
+
+```sh
+build/dev/tests/sentinel_controller_probe /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0
+```
+
+The probe opens the session, reports firmware and status, and closes. The supervised motion validation is tracked in [#22](https://github.com/qprime/SentinelSender/issues/22).
