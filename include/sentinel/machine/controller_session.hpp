@@ -35,6 +35,7 @@ enum class RealtimeCommand : std::uint8_t { hold, resume, reset };
 enum class PositionEvidence : std::uint8_t { unknown, reported };
 enum class LineResult : std::uint8_t {
     queued,
+    transmitted,
     acknowledged,
     rejected,
     late_acknowledged,

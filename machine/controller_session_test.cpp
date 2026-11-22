@@ -157,7 +157,7 @@ TEST_CASE("Send credit follows paired replies and includes each terminator") {
     rig.feed("ok\n");
     CHECK(rig.last<LineEvent>().line == LineId{1});
     rig.submit(LineId{3}, "G1 X3");
-    CHECK(rig.last<LineEvent>().result == LineResult::queued);
+    CHECK(rig.last<LineEvent>().result == LineResult::transmitted);
     rig.feed("error:2\n");
     CHECK(rig.last<LineEvent>().line == LineId{2});
     CHECK(rig.last<LineEvent>().controller_error == 2);
@@ -174,7 +174,21 @@ TEST_CASE("A recognized dialect without a window uses one outstanding line") {
     CHECK(rig.last<LineEvent>().result == LineResult::backpressure);
     rig.feed("ok\n");
     rig.submit(LineId{2}, "G1 X2");
+    CHECK(rig.last<LineEvent>().result == LineResult::transmitted);
+}
+
+TEST_CASE("An early reply preserves the order of transmission and acknowledgment") {
+    Harness rig;
+    rig.open();
+    rig.wire->stall();
+    rig.submit(LineId{1}, "G1 X1");
     CHECK(rig.last<LineEvent>().result == LineResult::queued);
+    rig.feed("ok\n");
+    CHECK(rig.last<LineEvent>().result == LineResult::acknowledged);
+    CHECK(rig.count(LineId{1}, LineResult::transmitted) == 1);
+    rig.wire->finish_write(std::string_view{"G1 X1\n"}.size());
+    rig.drain();
+    CHECK(rig.count(LineId{1}, LineResult::transmitted) == 1);
 }
 
 TEST_CASE("Hold and status pass a delayed arc reply during planner saturation") {

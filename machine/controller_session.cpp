@@ -210,6 +210,13 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         events_(LineEvent{epoch_, line_id, result, code});
     }
 
+    void publish_transmitted(LineId line_id) {
+        if (writing_line_ == line_id) {
+            writing_line_.reset();
+            publish_line(line_id, LineResult::transmitted);
+        }
+    }
+
     void end(SessionState state, SessionReason reason, ErrorCode error = {}) {
         stream_->close();
         transport_timer_.cancel();
@@ -226,6 +233,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         framer_.reset();
         window_.reset();
         reserved_ = 0;
+        writing_line_.reset();
         status_request_.reset();
         controller_state_ = ControllerState::unknown;
         opened_ = false;
@@ -342,6 +350,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         if (next == pending_.begin()) {
             arm_reply_timeout(deadline);
         }
+        writing_line_ = next->line_id;
         write(WriteKind::program, next->bytes);
     }
 
@@ -369,6 +378,9 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         } else if (kind == WriteKind::reset) {
             end(SessionState::faulted, SessionReason::controller_reset);
         } else {
+            if (const auto line_id = writing_line_) {
+                publish_transmitted(*line_id);
+            }
             if (kind == WriteKind::resume && state_ == SessionState::ready) {
                 paused_ = false;
             }
@@ -389,6 +401,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         auto line = std::move(pending_.front());
         pending_.pop_front();
         reserved_ -= line.bytes.size();
+        // A controller reply can arrive before the local write completion is dispatched.
+        publish_transmitted(line.line_id);
         if (acknowledgment.error) {
             publish_line(line.line_id,
                          line.uncertain ? LineResult::late_rejected : LineResult::rejected,
@@ -548,6 +562,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     std::deque<PendingLine> pending_;
     std::deque<ControlWrite> controls_;
     std::optional<std::size_t> window_;
+    std::optional<LineId> writing_line_;
     std::optional<StatusRequestId> status_request_;
     std::size_t reserved_ = 0;
     std::uint64_t epoch_ = 0;
