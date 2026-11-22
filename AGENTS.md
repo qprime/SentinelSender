@@ -9,7 +9,7 @@
 ## Implementation
 
 - Make only changes required by the task.
-- Remove superseded implementations, tests, and tooling at the documented cutover.
+- Use the C++ migration plan for the work sequence. Review unit responsibilities, public interfaces, and dependencies with the project owner before scaffolding. Agree on each component’s scope with the owner before implementing it.
 - Follow the applicable project coding standards.
 - Keep detailed design and product documentation in their designated files.
 - Do not execute physical machine motion or recovery tests without operator authorization.

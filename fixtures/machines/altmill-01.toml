@@ -1,38 +1,15 @@
+# Vendor reference for a future AltMill 4x4 installation.
+# https://resources.sienci.com/view/am-about-your-altmill/
+# https://resources.sienci.com/view/am-mk2-first-movements/
+# https://resources.sienci.com/view/lb-gsender-settings/
+#
+# Sienci lists a 1265 x 1251 x 174 mm cutting area for the 4x4 MK2.
+# The MK2 all-axis home cycle goes to upper Z, then to back-left XY.
+# Record the unit's USB device path, firmware, travel settings, and
+# actual coordinate bounds when an AltMill is commissioned.
+
 [machine]
 id = "altmill-01"
-name = "AltMill 4x4"
+name = "Sienci AltMill 4x4"
 controller = "grblhal"
-port = "/dev/ttyUSB0"
 baud = 115200
-
-[envelope]
-x_min = 0
-x_max = 1219
-y_min = 0
-y_max = 1219
-z_min = -100
-z_max = 0
-
-[origin]
-default_corner = "front-left"
-x_offset = 10.0
-y_offset = 10.0
-z_reference = "top-of-stock"
-
-[homing]
-sequence = ["z", "x", "y"]
-restore_g54 = true
-require_probe_if_drift = true
-
-[probing]
-z_probe_available = true
-z_probe_feed = 100
-z_probe_seek = 500
-z_probe_retract = 2.0
-touch_plate_thickness = 0
-
-[features]
-spindle_feedback = false
-coolant = false
-tool_change = false
-laser = false

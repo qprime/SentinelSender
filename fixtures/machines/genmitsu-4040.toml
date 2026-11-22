@@ -1,10 +1,19 @@
+# Lab Pi reference. See the Genmitsu lab notes in README.md.
+# SainSmart lists a 400 x 400 x 78 mm working area. Its factory GRBL
+# travel settings are 400 x 400 x 80 mm.
+# https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting
+# https://www.sainsmart.com/blogs/news/setting-up-the-genmitsu-4040-pro
+
 [machine]
 id = "genmitsu-4040"
-name = "Genmitsu 4040-Pro"
+name = "Genmitsu 4040-PRO"
 controller = "grbl"
-port = "/dev/ttyUSB1"
+port = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
 baud = 115200
 
+# Reference extents in mm based on the configured travel magnitudes.
+# Read back X travel and verify homing and machine-coordinate bounds
+# on the lab unit before using these as motion limits.
 [envelope]
 x_min = 0
 x_max = 400
@@ -12,27 +21,3 @@ y_min = 0
 y_max = 400
 z_min = -80
 z_max = 0
-
-[origin]
-default_corner = "front-left"
-x_offset = 5.0
-y_offset = 5.0
-z_reference = "top-of-stock"
-
-[homing]
-sequence = ["z", "x", "y"]
-restore_g54 = true
-require_probe_if_drift = true
-
-[probing]
-z_probe_available = true
-z_probe_feed = 50
-z_probe_seek = 200
-z_probe_retract = 2.0
-touch_plate_thickness = 0
-
-[features]
-spindle_feedback = false
-coolant = false
-tool_change = false
-laser = true

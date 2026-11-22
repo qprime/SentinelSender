@@ -2,6 +2,8 @@
 
 Reliable G-code execution, machine control, and interruption recovery for CNC machines using GRBL or grblHAL.
 
+The [C++20 migration](docs/cpp-migration.md) is underway. This README describes the target service and records prior controller observations.
+
 SentinelSender runs alongside a CNC controller and manages the job from start to finish. It streams G-code, monitors the machine and its power supply, records recoverable execution state, and guides the operator through resuming interrupted work. A local command interface and Sentinel Live provide control and visibility without competing for the controller connection.
 
 ## The Problem
@@ -109,10 +111,10 @@ SentinelSender uses the GRBL 1.1 protocol as its baseline and discovers availabl
 
 | Machine | Controller | Firmware |
 |---|---|---|
-| Sienci AltMill | SLB-EXT | grblHAL |
-| Genmitsu 4040-Pro | Stock 8-bit | GRBL 1.1 |
+| Sienci AltMill 4×4 | SLB-EXT | grblHAL |
+| Genmitsu 4040-PRO | Stock Genmitsu controller | GRBL 1.1f on the lab unit |
 
-Machine profiles define connection details, working limits, and controller-specific operating behavior.
+Machine profiles define connection details, working limits, and controller-specific operating behavior. The [machine fixtures](fixtures/machines/) capture reference details for the AltMill and Genmitsu.
 
 ## Configuration
 

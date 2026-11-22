@@ -1,7 +1,6 @@
 # SentinelSender C++ migration
 
-Track implementation in [#14](https://github.com/qprime/SentinelSender/issues/14). The repository currently contains
-the Python prototype; the following work delivers the C++ implementation.
+Track implementation in [#14](https://github.com/qprime/SentinelSender/issues/14). SentinelSender is being reimplemented in C++20. The repository cleanup is the first step.
 
 ## Product
 
@@ -44,9 +43,7 @@ release uses USB serial. TCP can be added when a networked controller needs it.
 Sender publishes run context for Sensor's data association. Sensor owns sensor
 adapters, acquisition, and forwarding.
 
-The C++ implementation is developed alongside the runnable Python prototype,
-using distinct executable names until deployment cutover. Repository workflow
-is recorded in [AGENTS.md](../AGENTS.md).
+Before scaffolding, review the proposed C++ units with the project owner. Define each unit’s responsibility, public interface, and dependencies. Review the units together to confirm the architecture, then agree on the scope of each component as it comes up for implementation.
 
 ## Policy compiler adoption
 
@@ -80,11 +77,13 @@ and the generated review guidance assess the C++ implementation.
 
 ## Work sequence
 
-Every issue includes implementation, tests, and documentation for its deliverable.
+Start by removing the Python sender, its tests and package tooling, the Claude configuration, and the sample G-code. The simulator was already removed. Keep the README, this migration plan, the draft behavioral invariants, and the machine reference fixtures. The previous implementation is available in Git history.
+
+Each implementation issue delivers its behavior, tests, and documentation.
 
 | Issue | Deliverable | Prerequisites |
 |---|---|---|
-| [#15](https://github.com/qprime/SentinelSender/issues/15) | Execution contracts and invariant mapping | — |
+| [#15](https://github.com/qprime/SentinelSender/issues/15) | Execution contracts, invariant mapping, and owner review of proposed C++ unit boundaries | Repository cleanup |
 | [#23](https://github.com/qprime/SentinelSender/issues/23) | Policy compiler adoption and generation/review artifacts | #15 |
 | [#16](https://github.com/qprime/SentinelSender/issues/16) | C++20 build, pinned dependencies, test harness, and CI | #15, #23 |
 | [#17](https://github.com/qprime/SentinelSender/issues/17) | Single-owner GRBL session over USB serial | #16 |
@@ -92,7 +91,7 @@ Every issue includes implementation, tests, and documentation for its deliverabl
 | [#19](https://github.com/qprime/SentinelSender/issues/19) | Machine service, command catalog, CLI, and events | #17, #18 |
 | [#20](https://github.com/qprime/SentinelSender/issues/20) | C++ UPS monitoring and power-event handling | #17, #18, #19 |
 | [#21](https://github.com/qprime/SentinelSender/issues/21) | C++ recovery, rewind, and soft resume | #18, #19, #20 |
-| [#22](https://github.com/qprime/SentinelSender/issues/22) | Native Pi validation, deployment, and C++ cutover | #15–#21, #23 |
+| [#22](https://github.com/qprime/SentinelSender/issues/22) | Native Pi validation and C++ deployment | #15–#21, #23 |
 
 Related work is completed by its owning stage:
 [#8](https://github.com/qprime/SentinelSender/issues/8) file identity and [#9](https://github.com/qprime/SentinelSender/issues/9) soft resume in #21;
@@ -120,22 +119,7 @@ completion.
 
 ## Reference baseline
 
-Audited source:
-[9d4268d](https://github.com/qprime/SentinelSender/tree/9d4268d6680985d7068b12c12bad395df8bca0a5),
-approximately 1,900 Sender Python source lines.
-
-| Area | Prototype state |
-|---|---|
-| Execution | Job streaming over serial/TCP |
-| Configuration | TOML settings, machine profiles, G-code/modal helpers |
-| Journals | JSON job/checkpoint files, latest symlink, rotation |
-| Power | Monitor abstraction, NUT adapter, critical-power path |
-| Recovery | Drift assessment and resume-planning helpers |
-| Controls | pause/resume/status/checkpoints/recover CLI placeholders |
-| Rewind | Parsed CLI option; execution pending |
-| Soft resume | Stored configuration; execution pending |
-| Display | Passive events and terminal renderer |
-| Capability discovery | Production `$I` discovery pending |
+The [prototype audit](https://github.com/qprime/SentinelSender/tree/9d4268d6680985d7068b12c12bad395df8bca0a5) supplies historical evidence for the new contracts.
 
 The audit identified the following behavior for the C++ contracts and tests:
 
@@ -148,9 +132,9 @@ The audit identified the following behavior for the C++ contracts and tests:
 | Recovery helpers generate movement before mode restoration and combine spindle restoration | #21 ordered, operator-approved execution |
 | Progress and observed position can describe different execution boundaries | #15/#18 checkpoint eligibility |
 | Journal file publication lacks directory sync; latest replacement uses unlink/create | #18 durable publication and fault tests |
-| CO-2 describes MPos changing with work offsets | #15 corrected coordinate invariant |
+| The audit found incorrect coordinate wording in CO-2. The draft now states `WPos = MPos - WCO`. | #15 contract and test mapping |
 
-## Verification and cutover
+## Verification and deployment
 
 #16 establishes reproducible CTest presets. Use three kinds of evidence:
 
@@ -172,9 +156,9 @@ report with drive power off. Use these as inputs to #15, #17, #19, and #20.
 
 #22 records supervised hardware evidence for connection, machine commands, a pen
 program, hold/resume, power interruption, recovery with rewind, and soft resume.
-Cutover includes the complete C++ feature matrix, journal compatibility,
+Deployment includes the complete C++ feature matrix, journal compatibility,
 installation, configuration migration, service startup, rollback artifacts,
-updated agent/deployment guidance, and retirement of the Python Sender.
+and updated agent and deployment guidance.
 
 ## References
 
