@@ -2,6 +2,8 @@
 
 Architecture for [#15](https://github.com/qprime/SentinelSender/issues/15). The owner approved the unit breakdown. Detailed behavior and acceptance cases are in the [execution contracts](execution.md).
 
+The first release runs one machine in one Pi service, with a thin CLI. These units define ownership inside those programs. Use ordinary C++ functions and types for internal calls and keep interchangeable interfaces at the boundaries that need them, such as the controller connection.
+
 ## Units and dependencies
 
 | Unit | Responsibility | Public interface | Direct inputs and dependencies |
@@ -35,7 +37,7 @@ The session owns protocol framing across arbitrary read boundaries, dialect dete
 
 ## Decisions for review
 
-1. Confirm the proposed first recovery scope in the [execution contracts](execution.md#recovery-rewind-and-soft-resume), including a strict file-identity check and a deliberately bounded G-code subset.
-2. Confirm whether CNC Platform can switch its reader with Sender. The draft keeps the documented file interface and allows a compatibility projection only if the existing reader needs one. Prior Python-run journals remain historical records.
+1. Agree on the [initial recovery scope](execution.md#recovery-rewind-and-soft-resume) when #21 starts. Verified checkpoint targets and whole-block reduced-feed re-entry are simpler first-release options. The current contract also describes verified source-line targets and exact feed restoration. Agree on either scope change before implementation.
+2. Read new journals with the actual CNC Platform reader before freezing the schema. Use one on-disk format. If the reader requires a transition, decide whether to update it with Sender or produce a compatibility projection.
 
 After owner review, [#23](https://github.com/qprime/SentinelSender/issues/23) uses the approved boundaries as policy context. [#16](https://github.com/qprime/SentinelSender/issues/16) then scaffolds the agreed units. Each component issue begins by agreeing on its implementation scope with the owner.
