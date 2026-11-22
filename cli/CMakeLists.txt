@@ -1,0 +1,17 @@
+add_library(sentinel_cli STATIC cli.cpp)
+target_include_directories(sentinel_cli PUBLIC "${PROJECT_SOURCE_DIR}/include")
+target_compile_definitions(sentinel_cli PRIVATE SENTINEL_VERSION="${PROJECT_VERSION}")
+target_link_libraries(sentinel_cli PRIVATE CLI11::CLI11)
+sentinel_configure_target(sentinel_cli)
+
+add_executable(sentinel-sender main.cpp)
+target_link_libraries(sentinel-sender PRIVATE sentinel_cli)
+sentinel_configure_target(sentinel-sender)
+
+if(BUILD_TESTING)
+    add_executable(sentinel_cli_tests cli_test.cpp)
+    target_compile_definitions(sentinel_cli_tests PRIVATE SENTINEL_VERSION="${PROJECT_VERSION}")
+    target_link_libraries(sentinel_cli_tests PRIVATE sentinel_cli Catch2::Catch2WithMain)
+    sentinel_configure_target(sentinel_cli_tests)
+    catch_discover_tests(sentinel_cli_tests)
+endif()

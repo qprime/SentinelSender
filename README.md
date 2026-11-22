@@ -2,7 +2,7 @@
 
 Reliable G-code execution, machine control, and interruption recovery for CNC machines using GRBL or grblHAL.
 
-The [C++20 migration](docs/cpp-migration.md) is underway. This README describes the target service and records prior controller observations.
+The [C++20 migration](docs/cpp-migration.md) is underway. See [Build and test](docs/cpp-build.md) for the current scaffold. This README describes the target service and records prior controller observations.
 
 SentinelSender runs alongside a CNC controller and manages the job from start to finish. It streams G-code, monitors the machine and its power supply, records recoverable execution state, and guides the operator through resuming interrupted work. A local command interface and Sentinel Live provide control and visibility without competing for the controller connection.
 

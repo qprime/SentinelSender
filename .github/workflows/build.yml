@@ -1,0 +1,55 @@
+name: C++ build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.runner }} / ${{ matrix.preset }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, macos-15]
+        preset: [dev, sanitize]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: python -m pip install 'cmake==3.31.10' 'ninja==1.13.0'
+      - name: Configure, build, and test
+        run: |
+          cmake --preset "${{ matrix.preset }}"
+          cmake --build --preset "${{ matrix.preset }}" --parallel 3
+          ctest --preset "${{ matrix.preset }}"
+
+  guidance-and-lint:
+    name: Policy freshness and C++ lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+      - name: Check generated guidance
+        run: |
+          python -m venv build/polc-venv
+          build/polc-venv/bin/python -m pip install \
+            'polc @ git+https://github.com/qprime/cpp-policy-compiler.git@50c974060401916ad8a3dacc658496fb2295f453'
+          build/polc-venv/bin/polc project check --root .
+      - name: Check formatting and run clang-tidy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 clang-format-18 clang-tidy-18
+          python -m pip install 'cmake==3.31.10' 'ninja==1.13.0'
+          git ls-files -z -- '*.cpp' '*.hpp' ':!policy/**' |
+            xargs -0 clang-format-18 --dry-run --Werror
+          CC=clang-18 CXX=clang++-18 cmake --preset dev -DSENTINEL_CLANG_TIDY=ON
+          cmake --build --preset dev --parallel 3
