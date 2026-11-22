@@ -10,7 +10,9 @@
 
 - Make only changes required by the task.
 - Use the C++ migration plan for the work sequence. Review unit responsibilities, public interfaces, and dependencies with the project owner before scaffolding. Agree on each component’s scope with the owner before implementing it.
-- Follow the applicable project coding standards.
+- Read `policy/generation/index.md` before writing or changing C++. Use its routes to find the applicable standards and project context.
+- Read `policy/review/index.md` before reviewing a C++ change. Use the affected layer and invariant guidance to verify it.
+- Edit policy inputs under `.polc/`, then use the regeneration and check commands in `docs/cpp-migration.md` to update the generated files.
 - Keep detailed design and product documentation in their designated files.
 - Do not execute physical machine motion or recovery tests without operator authorization.
 

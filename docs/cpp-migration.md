@@ -49,31 +49,32 @@ Review the [C++ architecture proposal](contracts/architecture.md) with the proje
 
 [#23](https://github.com/qprime/SentinelSender/issues/23) establishes the managed
 [cpp-policy-compiler workflow](https://github.com/qprime/cpp-policy-compiler/blob/50c974060401916ad8a3dacc658496fb2295f453/docs/adopting.md)
-before the C++ build scaffold. The selected profile is C++20 / GCC / application,
-with a pinned tool package and corpus. The inspected source revision is
-`50c974060401916ad8a3dacc658496fb2295f453`.
+before the C++ build scaffold. Sender uses the neutral adapter and C++20 / GCC /
+application profile. The source revision and corpus are pinned. `polc` runs in
+development and CI.
+
+From a clean checkout with Git and Python 3.12 or later, install the pinned tool
+into an isolated environment under the ignored `build/` directory.
 
 ```sh
-polc project init --root . --language-version 20 --compiler gcc --domain application
-polc project build --root .
-polc project check --root .
+python3 -m venv build/polc-venv
+build/polc-venv/bin/python -m pip install \
+  'polc @ git+https://github.com/qprime/cpp-policy-compiler.git@50c974060401916ad8a3dacc658496fb2295f453'
+build/polc-venv/bin/polc project build --root .
+build/polc-venv/bin/polc project check --root .
 ```
 
-The adoption issue delivers:
+The authored layer and invariant context lives under `.polc/`. Use `project
+build` after a context change to regenerate both projections. `project check`
+verifies the output without writing files. #16 adds that check to CI. The
+generated directories include the policy compiler's reference exemplars. Sender
+build targets and tests use the project source and test directories.
 
-- Authored inputs, lock, and architecture/invariant context under `.polc/`.
-- Generated generation and review harnesses with provenance under
-  `policy/generation/` and `policy/review/`.
-- Agent routing through the corresponding `index.md` entry points.
-- Project guidance reconciled with the selected standards, including layer
-  boundaries, adjacent unit tests, Catch2 3, comments, and error handling.
-- Reproducible regeneration and an artifact drift check wired into CI by #16.
-
-Generated guidance supplies the C++ conventions. Project-specific decisions
-belong in `.polc/`. Upgrades use `polc project diff` followed by
-`polc project accept` to update the lock and both projections together.
-Policy artifact freshness is checked by polc; compiler checks, behavioral tests,
-and the generated review guidance assess the C++ implementation.
+For an upgrade, install the candidate package in a separate environment and
+run its `polc project diff --root .` to review changes. When approved, run
+`polc project accept --root .` with that package and commit the new source pin,
+lock, and both generated projections together. Assess C++ conformance with the
+generated review guidance, compiler checks, and behavioral tests.
 
 ## Work sequence
 

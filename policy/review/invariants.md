@@ -1,0 +1,14 @@
+# SentinelSender invariants
+
+Use the [numbered invariants](https://github.com/qprime/SentinelSender/blob/main/docs/invariants/README.md) and the [execution cases](https://github.com/qprime/SentinelSender/blob/main/docs/contracts/execution.md#acceptance-and-ownership) for the subsystem you are changing. The implementation must preserve these guarantees across the service, CLI, and Pi runtime.
+
+| Area | Required behavior |
+| --- | --- |
+| Controller session (SE, SM) | Give one session ownership of reads, ordered line replies, encoded byte accounting, and realtime priority. Keep ambiguous writes or responses visible and prohibit automatic retransmission of ambiguous motion. Reset or disconnect ends the epoch. Establish fresh evidence after reconnect. |
+| Job execution (SM) | Track sent, accepted, and confirmed-completed progress separately. Confirm final completion from a fresh quiescent observation after the final acknowledgment. Report hold only after verified hold. For stop and abort, verify that queued motion cannot resume or report uncertainty. |
+| Position and units (GA, CO) | Keep machine position, work position, and the effective offset distinct. Per axis, `WPos = MPos - WCO`. Verify the signed machine envelope and current coordinate context before generating motion. Missing or stale position stays unknown. |
+| Durable journals (GA, JN) | Publish complete records with file and directory durability. Preserve the last valid checkpoint through publication failure or a missing latest reference. A recoverable record pairs a proven completed boundary with verified position and restorable state. Store file identity for the staged bytes. |
+| Power interruption (PW) | Track UPS state, monitor health, and drive power independently. Request confirmed hold and preserve the interruption outcome. Generate retract or parking only with a validated sequence, proven queue safety, verified position and clearance, adequate drive power and time, and a durable restart record. |
+| Recovery and rewind (RC, JN) | Match the staged bytes against the recorded SHA-256. Choose a verified recorded checkpoint and replay from the next sendable line. Verify the setup, offsets, Z reference, and clearance before repositioning. Require operator approval for recovery and separate authorization before spindle start. |
+| Soft resume (RC-7) | Apply reduced feed to whole supported cutting blocks until the minimum configured path length is reached. Exclude rapids and repositioning. Preserve motion geometry and restore programmed feed before the next cutting block. |
+| Service and display (GA, DI, SM) | Publish stable snapshots and explicit outcomes with run identity. Keep observers passive and outside the controller I/O path. Require fresh operator intent for motion after interruption or restart. |

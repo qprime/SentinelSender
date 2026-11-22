@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "projection_format_version": 1,
+  "polc_version": "0.1.0",
+  "corpus_fingerprint": "sha256:4c278033e2b223068f4c1f2c40ceceb34ca9ecd5973f05d968093e37d00d2284",
+  "adapter": null,
+  "destinations": {
+    "generation": "policy/generation",
+    "review": "policy/review"
+  }
+}

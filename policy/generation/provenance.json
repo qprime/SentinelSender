@@ -1,0 +1,5170 @@
+{
+  "projection": {
+    "projection_format_version": 1,
+    "polc_version": "0.1.0",
+    "corpus_fingerprint": "sha256:4c278033e2b223068f4c1f2c40ceceb34ca9ecd5973f05d968093e37d00d2284",
+    "configuration": "SentinelSender",
+    "adapter": null,
+    "mode": "generation",
+    "overlay_fingerprint": "sha256:f5297258423b35db44ce7aa6ced44bf307cc2a1488b02ff379608d6681922299",
+    "merge_decisions": [],
+    "managed": true,
+    "layout_version": 1
+  },
+  "entries": {
+    "EXM-0001": {
+      "layer": "exemplar",
+      "statement": "Three scalar value types, each establishing its invariant in its constructor",
+      "directory": "exemplars/EXM-0001-value-type",
+      "demonstrates": [
+        "POL-0058",
+        "POL-0059",
+        "POL-0060",
+        "POL-0063",
+        "POL-0069",
+        "POL-0071",
+        "POL-0085",
+        "POL-0133",
+        "POL-0183",
+        "POL-0217",
+        "POL-0228",
+        "POL-0229",
+        "POL-0240",
+        "POL-0242",
+        "POL-0244",
+        "POL-0245",
+        "STD-0003",
+        "STD-0004",
+        "STD-0005",
+        "STD-0008",
+        "STD-0009",
+        "STD-0011",
+        "STD-0012",
+        "STD-0020"
+      ],
+      "file": "exemplar.md"
+    },
+    "EXM-0002": {
+      "layer": "exemplar",
+      "statement": "A public header over an internal one, with the layer dependency running one way",
+      "directory": "exemplars/EXM-0002-module-boundary",
+      "demonstrates": [
+        "POL-0014",
+        "POL-0017",
+        "POL-0056",
+        "POL-0057",
+        "POL-0058",
+        "POL-0064",
+        "POL-0183",
+        "POL-0217",
+        "POL-0218",
+        "POL-0228",
+        "POL-0240",
+        "POL-0244",
+        "POL-0245",
+        "STD-0001",
+        "STD-0002",
+        "STD-0003",
+        "STD-0004",
+        "STD-0005",
+        "STD-0007",
+        "STD-0008",
+        "STD-0010",
+        "STD-0011"
+      ],
+      "file": "exemplar.md"
+    },
+    "EXM-0003": {
+      "layer": "exemplar",
+      "statement": "A class that holds state, reached by nobody and reaching nothing",
+      "directory": "exemplars/EXM-0003-stateful-class",
+      "demonstrates": [
+        "POL-0058",
+        "POL-0063",
+        "POL-0064",
+        "POL-0071",
+        "POL-0088",
+        "POL-0128",
+        "POL-0156",
+        "POL-0159",
+        "POL-0195",
+        "POL-0228",
+        "POL-0240",
+        "POL-0244",
+        "POL-0245",
+        "POL-0247",
+        "STD-0011",
+        "STD-0020"
+      ],
+      "file": "exemplar.md"
+    },
+    "EXM-0004": {
+      "layer": "exemplar",
+      "statement": "A type that owns one descriptor and nothing else",
+      "directory": "exemplars/EXM-0004-resource-owner",
+      "demonstrates": [
+        "POL-0009",
+        "POL-0028",
+        "POL-0071",
+        "POL-0072",
+        "POL-0074",
+        "POL-0079",
+        "POL-0080",
+        "POL-0082",
+        "POL-0109",
+        "POL-0110",
+        "POL-0133",
+        "POL-0228",
+        "POL-0240",
+        "POL-0244",
+        "POL-0245",
+        "STD-0005",
+        "STD-0022"
+      ],
+      "file": "exemplar.md"
+    },
+    "EXM-0005": {
+      "layer": "exemplar",
+      "statement": "A class that receives both its collaborators and owns neither",
+      "directory": "exemplars/EXM-0005-non-owning-collaborator",
+      "demonstrates": [
+        "POL-0014",
+        "POL-0016",
+        "POL-0021",
+        "POL-0022",
+        "POL-0025",
+        "POL-0040",
+        "POL-0057",
+        "POL-0070",
+        "POL-0073",
+        "POL-0081",
+        "POL-0090",
+        "POL-0092",
+        "POL-0240",
+        "POL-0244",
+        "POL-0245",
+        "STD-0007",
+        "STD-0022"
+      ],
+      "file": "exemplar.md"
+    },
+    "EXM-0007": {
+      "layer": "exemplar",
+      "statement": "A domain failure and a programmer error, reported two different ways",
+      "directory": "exemplars/EXM-0007-fallible-operation",
+      "demonstrates": [
+        "POL-0013",
+        "POL-0019",
+        "POL-0033",
+        "POL-0041",
+        "POL-0056",
+        "POL-0058",
+        "POL-0133",
+        "POL-0183",
+        "POL-0191",
+        "POL-0228",
+        "POL-0240",
+        "POL-0244",
+        "POL-0245",
+        "POL-0247",
+        "STD-0011",
+        "STD-0012"
+      ],
+      "file": "exemplar.md"
+    },
+    "EXM-0008": {
+      "layer": "exemplar",
+      "statement": "A closed set dispatched twice, so that adding an alternative breaks both sites",
+      "directory": "exemplars/EXM-0008-alternatives",
+      "demonstrates": [
+        "POL-0035",
+        "POL-0057",
+        "POL-0066",
+        "POL-0105",
+        "POL-0106",
+        "POL-0107",
+        "POL-0108",
+        "POL-0143",
+        "POL-0144",
+        "POL-0145",
+        "POL-0228",
+        "POL-0240",
+        "POL-0244",
+        "POL-0245",
+        "STD-0009",
+        "STD-0010"
+      ],
+      "file": "exemplar.md"
+    },
+    "EXM-0009": {
+      "layer": "exemplar",
+      "statement": "Filter, then reduce, with the empty result reported as absence",
+      "directory": "exemplars/EXM-0009-collection-operation",
+      "demonstrates": [
+        "POL-0013",
+        "POL-0033",
+        "POL-0035",
+        "POL-0041",
+        "POL-0053",
+        "POL-0056",
+        "POL-0058",
+        "POL-0136",
+        "POL-0183",
+        "POL-0203",
+        "POL-0228",
+        "POL-0229",
+        "POL-0240",
+        "POL-0244",
+        "POL-0245",
+        "POL-0247",
+        "STD-0011",
+        "STD-0012"
+      ],
+      "file": "exemplar.md"
+    },
+    "EXM-0010": {
+      "layer": "exemplar",
+      "statement": "One object owning one thread, one channel, and the shutdown between them",
+      "directory": "exemplars/EXM-0010-thread-owner",
+      "demonstrates": [
+        "POL-0053",
+        "POL-0054",
+        "POL-0071",
+        "POL-0082",
+        "POL-0163",
+        "POL-0165",
+        "POL-0169",
+        "POL-0171",
+        "POL-0172",
+        "POL-0173",
+        "POL-0174",
+        "POL-0175",
+        "POL-0176",
+        "POL-0225",
+        "POL-0226",
+        "POL-0240",
+        "POL-0244",
+        "POL-0245",
+        "POL-0248",
+        "STD-0009"
+      ],
+      "file": "exemplar.md"
+    },
+    "EXM-0011": {
+      "layer": "exemplar",
+      "statement": "One guarded value, reached by several threads, owned by none of them",
+      "directory": "exemplars/EXM-0011-shared-state",
+      "demonstrates": [
+        "POL-0053",
+        "POL-0126",
+        "POL-0133",
+        "POL-0163",
+        "POL-0165",
+        "POL-0169",
+        "POL-0172",
+        "POL-0176",
+        "POL-0183",
+        "POL-0240",
+        "POL-0244",
+        "POL-0245",
+        "STD-0019"
+      ],
+      "file": "exemplar.md"
+    },
+    "EXM-0014": {
+      "layer": "exemplar",
+      "statement": "A coroutine that suspends on a device read and resumes with the value",
+      "directory": "exemplars/EXM-0014-coroutine",
+      "demonstrates": [
+        "POL-0071",
+        "POL-0072",
+        "POL-0079",
+        "POL-0080",
+        "POL-0082",
+        "POL-0109",
+        "POL-0163",
+        "POL-0173",
+        "POL-0179",
+        "POL-0181",
+        "POL-0195",
+        "POL-0240",
+        "POL-0244",
+        "POL-0245",
+        "STD-0010",
+        "STD-0011",
+        "STD-0020"
+      ],
+      "file": "exemplar.md"
+    },
+    "POL-0001": {
+      "layer": "policy",
+      "kind": "principle",
+      "topic": "principles",
+      "statement": "Correct by construction beats correct by test",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Values #1",
+          "upstream": [
+            "CG P.4",
+            "CG P.5"
+          ]
+        }
+      ],
+      "file": "POL-0001-correct-by-construction.md",
+      "review_trigger": null
+    },
+    "POL-0002": {
+      "layer": "policy",
+      "kind": "principle",
+      "topic": "principles",
+      "statement": "Expected failure modes are visible",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Values #2",
+          "upstream": [
+            "CG P.6",
+            "CG P.7"
+          ]
+        }
+      ],
+      "file": "POL-0002-failure-modes-visible.md",
+      "review_trigger": null
+    },
+    "POL-0003": {
+      "layer": "policy",
+      "kind": "principle",
+      "topic": "principles",
+      "statement": "Ownership is obvious from the declaration",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Values #3",
+          "upstream": [
+            "CG P.8"
+          ]
+        }
+      ],
+      "file": "POL-0003-ownership-is-obvious.md",
+      "review_trigger": null
+    },
+    "POL-0004": {
+      "layer": "policy",
+      "kind": "principle",
+      "topic": "principles",
+      "statement": "Boring is a feature",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Values #4",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0004-boring-is-a-feature.md",
+      "review_trigger": null
+    },
+    "POL-0005": {
+      "layer": "policy",
+      "kind": "principle",
+      "topic": "principles",
+      "statement": "Defensive at boundaries, trusting inside",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Values #5",
+          "upstream": [
+            "CG P.7"
+          ]
+        }
+      ],
+      "file": "POL-0005-defensive-at-boundaries.md",
+      "review_trigger": null
+    },
+    "POL-0006": {
+      "layer": "policy",
+      "kind": "principle",
+      "topic": "principles",
+      "statement": "Express intent, not mechanism",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Values #6",
+          "upstream": [
+            "CG P.1",
+            "CG P.3"
+          ]
+        }
+      ],
+      "file": "POL-0006-express-intent.md",
+      "review_trigger": null
+    },
+    "POL-0007": {
+      "layer": "policy",
+      "kind": "principle",
+      "topic": "principles",
+      "statement": "Determinism is the default",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Values #7",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0007-determinism-default.md",
+      "review_trigger": null
+    },
+    "POL-0008": {
+      "layer": "policy",
+      "kind": "principle",
+      "topic": "principles",
+      "statement": "The compiler is your ally",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Values #8",
+          "upstream": [
+            "CG P.5"
+          ]
+        }
+      ],
+      "file": "POL-0008-compiler-is-your-ally.md",
+      "review_trigger": null
+    },
+    "POL-0009": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "build-and-tooling",
+      "statement": "Write ISO standard C++; a compiler extension is a declared exception",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "language extensions",
+          "upstream": [
+            "CG P.2"
+          ]
+        }
+      ],
+      "file": "POL-0009-iso-standard-cpp.md",
+      "review_trigger": null
+    },
+    "POL-0010": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "optimizing",
+      "statement": "Do not waste time or space, but spend both before you spend clarity",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "avoidable work",
+          "upstream": [
+            "CG P.9"
+          ]
+        }
+      ],
+      "file": "POL-0010-cost-of-what-you-write.md",
+      "review_trigger": null
+    },
+    "POL-0011": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "structuring-modules-and-layers",
+      "statement": "Wrap a messy construct in one small type rather than spreading it",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: rule of zero",
+          "upstream": [
+            "CG P.11"
+          ]
+        }
+      ],
+      "file": "POL-0011-encapsulate-messy-constructs.md",
+      "review_trigger": null
+    },
+    "POL-0012": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "build-and-tooling",
+      "statement": "Tools run in the build and their findings block merge",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tooling Commitments",
+          "upstream": [
+            "CG P.12"
+          ]
+        }
+      ],
+      "file": "POL-0012-tools-are-due-diligence.md",
+      "review_trigger": null
+    },
+    "POL-0013": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-an-expression",
+      "statement": "Reach for the standard library before writing it yourself",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "library preference",
+          "upstream": [
+            "CG P.13",
+            "CG ES.1",
+            "CG SL.1",
+            "CG SL.2"
+          ]
+        }
+      ],
+      "file": "POL-0013-standard-library-first.md",
+      "review_trigger": null
+    },
+    "POL-0014": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "An interface states its whole dependency in its signature",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Values #6",
+          "upstream": [
+            "CG I.1"
+          ]
+        }
+      ],
+      "file": "POL-0014-interface-states-its-dependencies.md",
+      "review_trigger": "a function reads state its parameters and object do not name"
+    },
+    "POL-0015": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "No non-`const` global variables",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "global state",
+          "upstream": [
+            "CG I.2",
+            "CG R.6"
+          ]
+        }
+      ],
+      "file": "POL-0015-no-mutable-globals.md",
+      "review_trigger": null
+    },
+    "POL-0016": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "structuring-modules-and-layers",
+      "statement": "A single instance is passed in, never reached for",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "singletons",
+          "upstream": [
+            "CG I.3"
+          ]
+        }
+      ],
+      "file": "POL-0016-single-instance-is-passed-in.md",
+      "review_trigger": null
+    },
+    "POL-0017": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-representation",
+      "statement": "An interface takes the type that carries the meaning",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: when a thing becomes a type",
+          "upstream": [
+            "CG I.4"
+          ]
+        }
+      ],
+      "file": "POL-0017-interface-takes-the-meaningful-type.md",
+      "review_trigger": "an interface represents a domain value with a primitive or ambiguous type"
+    },
+    "POL-0018": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "placing-validation",
+      "statement": "A structural precondition is carried by a wrapper type",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: wrapper type for preconditions",
+          "upstream": [
+            "CG I.5"
+          ]
+        }
+      ],
+      "file": "POL-0018-structural-precondition-wrapper.md",
+      "review_trigger": null
+    },
+    "POL-0019": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "placing-validation",
+      "statement": "A non-structural precondition is asserted, not declared with a macro",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Divergences: [CG I.6], [CG I.8]",
+          "upstream": [
+            "CG I.6",
+            "CG I.8"
+          ]
+        }
+      ],
+      "file": "POL-0019-preconditions-asserted-not-gsl.md",
+      "review_trigger": null
+    },
+    "POL-0020": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "placing-validation",
+      "statement": "A postcondition the caller relies on is encoded in the return type",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: wrapper type for preconditions",
+          "upstream": [
+            "CG I.7"
+          ]
+        }
+      ],
+      "file": "POL-0020-postcondition-in-return-type.md",
+      "review_trigger": null
+    },
+    "POL-0021": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "deciding-ownership",
+      "statement": "Ownership never transfers through a raw pointer or reference",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: ownership decision",
+          "upstream": [
+            "CG I.11"
+          ]
+        }
+      ],
+      "file": "POL-0021-no-ownership-through-raw-pointer.md",
+      "review_trigger": null
+    },
+    "POL-0022": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "deciding-ownership",
+      "statement": "A pointer that must not be null is documented and asserted",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Divergences: [CG I.12], [CG F.23]",
+          "upstream": [
+            "CG I.12",
+            "CG F.23"
+          ]
+        }
+      ],
+      "file": "POL-0022-non-null-pointer-documented.md",
+      "review_trigger": null
+    },
+    "POL-0023": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "Namespace-scope objects are constant-initialized or they are not there",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "static initialization order",
+          "upstream": [
+            "CG I.22"
+          ]
+        }
+      ],
+      "file": "POL-0023-global-init-is-trivial.md",
+      "review_trigger": null
+    },
+    "POL-0024": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "writing-a-function",
+      "statement": "Parameters that can be transposed become a named struct",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: params struct",
+          "upstream": [
+            "CG I.23",
+            "CG I.24"
+          ]
+        }
+      ],
+      "file": "POL-0024-params-struct.md",
+      "review_trigger": null
+    },
+    "POL-0025": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-representation",
+      "statement": "An interface base class carries no data",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: is inheritance right",
+          "upstream": [
+            "CG I.25"
+          ]
+        }
+      ],
+      "file": "POL-0025-interface-base-has-no-data.md",
+      "review_trigger": null
+    },
+    "POL-0026": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "crossing-the-ffi-boundary",
+      "statement": "A cross-compiler boundary is a C-shaped interface",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "FFI Conventions",
+          "upstream": [
+            "CG I.26"
+          ]
+        }
+      ],
+      "file": "POL-0026-abi-boundary-is-c-shaped.md",
+      "review_trigger": null
+    },
+    "POL-0027": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "crossing-the-ffi-boundary",
+      "statement": "Hide implementation behind a pointer only when the ABI must not move",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "ABI stability",
+          "upstream": [
+            "CG I.27"
+          ]
+        }
+      ],
+      "file": "POL-0027-pimpl-for-stable-abi.md",
+      "review_trigger": null
+    },
+    "POL-0028": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "structuring-modules-and-layers",
+      "statement": "A necessary rule violation is confined to one named place",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "encapsulating unsafe code",
+          "upstream": [
+            "CG I.30"
+          ]
+        }
+      ],
+      "file": "POL-0028-encapsulate-rule-violations.md",
+      "review_trigger": null
+    },
+    "POL-0029": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "writing-a-function",
+      "statement": "An operation worth doing is worth a name",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: named operation",
+          "upstream": [
+            "CG F.1",
+            "CG F.2",
+            "CG F.3",
+            "CG F.10",
+            "CG T.140"
+          ]
+        }
+      ],
+      "file": "POL-0029-named-operation.md",
+      "review_trigger": null
+    },
+    "POL-0030": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "A value or function required in constant expressions is `constexpr`",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "6. Immutability",
+          "upstream": [
+            "CG F.4",
+            "CG Con.5",
+            "CG T.123"
+          ]
+        }
+      ],
+      "file": "POL-0030-constexpr-what-you-can.md",
+      "review_trigger": null
+    },
+    "POL-0031": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "optimizing",
+      "statement": "`inline` is for linkage, not for speed",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "inline linkage",
+          "upstream": [
+            "CG F.5"
+          ]
+        }
+      ],
+      "file": "POL-0031-inline-only-when-measured.md",
+      "review_trigger": null
+    },
+    "POL-0032": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "handling-failure",
+      "statement": "`noexcept` is a claim, written only where it is true and matters",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: blanket noexcept",
+          "upstream": [
+            "CG F.6",
+            "CG E.12"
+          ]
+        }
+      ],
+      "file": "POL-0032-noexcept-is-a-claim.md",
+      "review_trigger": null
+    },
+    "POL-0033": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-a-function",
+      "statement": "Prefer a function whose result depends only on its arguments",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: named operation",
+          "upstream": [
+            "CG F.8"
+          ]
+        }
+      ],
+      "file": "POL-0033-prefer-pure-functions.md",
+      "review_trigger": null
+    },
+    "POL-0034": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "An unused parameter is unnamed, or it should not exist",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: void-cast unused param",
+          "upstream": [
+            "CG F.9"
+          ]
+        }
+      ],
+      "file": "POL-0034-unused-parameter-unnamed.md",
+      "review_trigger": null
+    },
+    "POL-0035": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-a-function",
+      "statement": "Prefer a named function; a lambda is for trivial glue at one call site",
+      "attribution": [
+        {
+          "source": "testimony/coding-rules-2026-07.md",
+          "locator": "Lambdas #1",
+          "upstream": [
+            "CG F.11",
+            "CG F.50",
+            "CG T.141"
+          ]
+        }
+      ],
+      "file": "POL-0035-lambda-only-for-glue.md",
+      "review_trigger": null
+    },
+    "POL-0036": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "Parameter passing is conventional, never clever",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: how to pass a parameter",
+          "upstream": [
+            "CG F.15",
+            "CG F.16",
+            "CG F.17",
+            "CG F.60"
+          ]
+        }
+      ],
+      "file": "POL-0036-conventional-parameter-passing.md",
+      "review_trigger": null
+    },
+    "POL-0037": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "Output comes back as a return value, and several outputs come back as a struct",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: how to pass a parameter",
+          "upstream": [
+            "CG F.20",
+            "CG F.21"
+          ]
+        }
+      ],
+      "file": "POL-0037-output-is-returned.md",
+      "review_trigger": null
+    },
+    "POL-0038": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "A will-move-from parameter takes `X&&` and is moved from in the body",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: how to pass a parameter",
+          "upstream": [
+            "CG F.18"
+          ]
+        }
+      ],
+      "file": "POL-0038-move-from-parameter.md",
+      "review_trigger": null
+    },
+    "POL-0039": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "A forwarding parameter takes `TP&&` and is only ever forwarded",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: how to pass a parameter",
+          "upstream": [
+            "CG F.19"
+          ]
+        }
+      ],
+      "file": "POL-0039-forwarding-parameter.md",
+      "review_trigger": null
+    },
+    "POL-0040": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "deciding-ownership",
+      "statement": "A raw pointer denotes one object and never owns it",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "3. Ownership",
+          "upstream": [
+            "CG F.22",
+            "CG R.2",
+            "CG R.3",
+            "CG R.4"
+          ]
+        }
+      ],
+      "file": "POL-0040-raw-pointer-one-object-non-owning.md",
+      "review_trigger": null
+    },
+    "POL-0041": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "writing-a-function",
+      "statement": "A sequence parameter carries its own bounds",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "4. Sequences",
+          "upstream": [
+            "CG F.24",
+            "CG R.14"
+          ]
+        }
+      ],
+      "file": "POL-0041-sequence-parameter-carries-bounds.md",
+      "review_trigger": null
+    },
+    "POL-0042": {
+      "layer": "policy",
+      "kind": "anti-pattern",
+      "topic": "writing-a-function",
+      "statement": "A pointer-and-length parameter pair",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: pointer-and-length pair",
+          "upstream": [
+            "CG I.13"
+          ]
+        }
+      ],
+      "file": "POL-0042-pointer-and-length-pair.md",
+      "review_trigger": null
+    },
+    "POL-0043": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "crossing-the-ffi-boundary",
+      "statement": "A C-style string is converted at the boundary and never carried inward",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "FFI Conventions",
+          "upstream": [
+            "CG F.25",
+            "CG SL.str.3"
+          ]
+        }
+      ],
+      "file": "POL-0043-c-string-converted-on-entry.md",
+      "review_trigger": null
+    },
+    "POL-0044": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "deciding-ownership",
+      "statement": "Answer the ownership question in order and stop at the first yes",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: ownership decision",
+          "upstream": [
+            "CG F.26",
+            "CG F.27",
+            "CG R.5",
+            "CG R.20",
+            "CG R.21",
+            "CG ES.24"
+          ]
+        }
+      ],
+      "file": "POL-0044-ownership-decision.md",
+      "review_trigger": null
+    },
+    "POL-0045": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "deciding-ownership",
+      "statement": "A parameter takes a smart pointer only to say something about lifetime",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "smart pointer parameters",
+          "upstream": [
+            "CG F.7",
+            "CG R.30",
+            "CG R.32",
+            "CG R.33",
+            "CG R.34",
+            "CG R.35",
+            "CG R.36"
+          ]
+        }
+      ],
+      "file": "POL-0045-smart-pointer-parameter-says-lifetime.md",
+      "review_trigger": null
+    },
+    "POL-0046": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "deciding-ownership",
+      "statement": "A returned raw pointer means a position, never a transfer",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "returning positions",
+          "upstream": [
+            "CG F.42"
+          ]
+        }
+      ],
+      "file": "POL-0046-return-pointer-means-position.md",
+      "review_trigger": null
+    },
+    "POL-0047": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "Never return a pointer or reference to a local",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: how to pass a parameter",
+          "upstream": [
+            "CG F.43"
+          ]
+        }
+      ],
+      "file": "POL-0047-never-return-dangling.md",
+      "review_trigger": null
+    },
+    "POL-0048": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-a-function",
+      "statement": "Return `T&` when a copy is wasteful and *no object* is not a possible answer",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "reference returns",
+          "upstream": [
+            "CG F.44"
+          ]
+        }
+      ],
+      "file": "POL-0048-return-reference-when-copy-costs.md",
+      "review_trigger": null
+    },
+    "POL-0049": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "Do not return `T&&`, and do not `return std::move(local)`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "return value optimization",
+          "upstream": [
+            "CG F.45",
+            "CG F.48"
+          ]
+        }
+      ],
+      "file": "POL-0049-no-rvalue-reference-return.md",
+      "review_trigger": null
+    },
+    "POL-0050": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "`main` returns `int`, and the value it returns means something",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "program entry point",
+          "upstream": [
+            "CG F.46"
+          ]
+        }
+      ],
+      "file": "POL-0050-main-returns-int.md",
+      "review_trigger": null
+    },
+    "POL-0051": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "Do not return `const T` by value",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "const-qualified returns",
+          "upstream": [
+            "CG F.49"
+          ]
+        }
+      ],
+      "file": "POL-0051-no-const-value-return.md",
+      "review_trigger": null
+    },
+    "POL-0052": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-a-function",
+      "statement": "Prefer a default argument to an overload that only fills one in",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "default arguments",
+          "upstream": [
+            "CG F.51"
+          ]
+        }
+      ],
+      "file": "POL-0052-default-arguments-over-overloads.md",
+      "review_trigger": null
+    },
+    "POL-0053": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "Capture each variable explicitly; no `[=]`, no `[&]`",
+      "attribution": [
+        {
+          "source": "testimony/coding-rules-2026-07.md",
+          "locator": "Lambdas #2",
+          "upstream": [
+            "CG F.54"
+          ]
+        }
+      ],
+      "file": "POL-0053-explicit-lambda-captures.md",
+      "review_trigger": null
+    },
+    "POL-0054": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "A lambda that outlives its scope captures by value",
+      "attribution": [
+        {
+          "source": "testimony/coding-rules-2026-07.md",
+          "locator": "Lambdas #3",
+          "upstream": [
+            "CG F.52",
+            "CG F.53"
+          ]
+        }
+      ],
+      "file": "POL-0054-escaping-lambda-captures-by-value.md",
+      "review_trigger": null
+    },
+    "POL-0055": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "No `va_arg`; a variable argument list is a variadic template",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "variadic arguments",
+          "upstream": [
+            "CG F.55",
+            "CG T.100"
+          ]
+        }
+      ],
+      "file": "POL-0055-no-va-arg.md",
+      "review_trigger": null
+    },
+    "POL-0056": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "choosing-a-statement",
+      "statement": "Reject early; do not nest the happy path",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: named operation",
+          "upstream": [
+            "CG F.56"
+          ]
+        }
+      ],
+      "file": "POL-0056-early-return-over-nesting.md",
+      "review_trigger": null
+    },
+    "POL-0057": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "choosing-a-representation",
+      "statement": "Values that travel together become one type",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "aggregating data",
+          "upstream": [
+            "CG C.1"
+          ]
+        }
+      ],
+      "file": "POL-0057-group-related-data.md",
+      "review_trigger": null
+    },
+    "POL-0058": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "building-a-class",
+      "statement": "A type with an invariant establishes it in its constructor",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: value type with invariant",
+          "upstream": [
+            "CG C.2",
+            "CG C.8",
+            "CG C.40",
+            "CG C.41",
+            "CG C.42",
+            "CG E.5"
+          ]
+        }
+      ],
+      "file": "POL-0058-value-type-with-invariant.md",
+      "review_trigger": null
+    },
+    "POL-0059": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "Members are initialized, in declaration order, not assigned",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: value type with invariant",
+          "upstream": [
+            "CG C.13",
+            "CG C.45",
+            "CG C.47",
+            "CG C.48",
+            "CG C.49"
+          ]
+        }
+      ],
+      "file": "POL-0059-initialize-in-the-member-init-list.md",
+      "review_trigger": null
+    },
+    "POL-0060": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "A single-argument constructor is `explicit`",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: value type with invariant",
+          "upstream": [
+            "CG C.46"
+          ]
+        }
+      ],
+      "file": "POL-0060-explicit-single-argument-constructor.md",
+      "review_trigger": null
+    },
+    "POL-0061": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "writing-a-function",
+      "statement": "A function becomes a member only when it needs the representation",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: free function by default",
+          "upstream": [
+            "CG C.4",
+            "CG C.5"
+          ]
+        }
+      ],
+      "file": "POL-0061-free-function-by-default.md",
+      "review_trigger": null
+    },
+    "POL-0062": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "Define a type and declare its variables in separate statements",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "type definitions",
+          "upstream": [
+            "CG C.7"
+          ]
+        }
+      ],
+      "file": "POL-0062-one-declaration-per-statement.md",
+      "review_trigger": null
+    },
+    "POL-0063": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "Data members are private and share one access level",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: value type with invariant",
+          "upstream": [
+            "CG C.9",
+            "CG C.133",
+            "CG C.134"
+          ]
+        }
+      ],
+      "file": "POL-0063-members-are-private.md",
+      "review_trigger": null
+    },
+    "POL-0064": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "building-a-class",
+      "statement": "A getter/setter pair around a bare member means the type has no invariant",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "accessor design",
+          "upstream": [
+            "CG C.131"
+          ]
+        }
+      ],
+      "file": "POL-0064-no-trivial-accessor-pairs.md",
+      "review_trigger": null
+    },
+    "POL-0065": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-representation",
+      "statement": "Prefer a concrete type; inherit only for an open set of behaviours",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: is inheritance right",
+          "upstream": [
+            "CG C.10",
+            "CG C.120",
+            "CG C.129",
+            "CG C.132"
+          ]
+        }
+      ],
+      "file": "POL-0065-concrete-types-over-hierarchies.md",
+      "review_trigger": null
+    },
+    "POL-0066": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "choosing-a-representation",
+      "statement": "A fixed set of alternatives is dispatched so that adding one breaks the build",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "2. Closed-set variation",
+          "upstream": [
+            "CG C.180",
+            "CG C.181",
+            "CG C.182"
+          ]
+        }
+      ],
+      "file": "POL-0066-closed-set-variation.md",
+      "review_trigger": null
+    },
+    "POL-0067": {
+      "layer": "policy",
+      "kind": "anti-pattern",
+      "topic": "choosing-a-representation",
+      "statement": "A class hierarchy standing in for a fixed set of alternatives",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: inheritance for variation",
+          "upstream": [
+            "CG C.129"
+          ]
+        }
+      ],
+      "file": "POL-0067-inheritance-for-variation.md",
+      "review_trigger": null
+    },
+    "POL-0068": {
+      "layer": "policy",
+      "kind": "anti-pattern",
+      "topic": "choosing-a-representation",
+      "statement": "A `kind` string with optional payload members",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: stringly-typed dispatch",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0068-stringly-typed-dispatch.md",
+      "review_trigger": null
+    },
+    "POL-0069": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "building-a-class",
+      "statement": "A concrete value type behaves like `int`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "regular types",
+          "upstream": [
+            "CG C.11"
+          ]
+        }
+      ],
+      "file": "POL-0069-concrete-types-are-regular.md",
+      "review_trigger": null
+    },
+    "POL-0070": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "A copyable or movable type has no `const` and no reference members",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "assignable members",
+          "upstream": [
+            "CG C.12"
+          ]
+        }
+      ],
+      "file": "POL-0070-no-const-or-reference-members.md",
+      "review_trigger": null
+    },
+    "POL-0071": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "building-a-class",
+      "statement": "Declare no special member functions; if you declare one, declare all five",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: rule of zero",
+          "upstream": [
+            "CG C.20",
+            "CG C.21",
+            "CG C.22"
+          ]
+        }
+      ],
+      "file": "POL-0071-rule-of-zero.md",
+      "review_trigger": null
+    },
+    "POL-0072": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "building-a-class",
+      "statement": "A type that owns a raw resource owns nothing else",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: rule of zero",
+          "upstream": [
+            "CG C.30",
+            "CG C.31",
+            "CG C.32",
+            "CG C.33"
+          ]
+        }
+      ],
+      "file": "POL-0072-resource-owner-owns-only-that.md",
+      "review_trigger": null
+    },
+    "POL-0073": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "A base class destructor is public and virtual, or protected and non-virtual",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: is inheritance right",
+          "upstream": [
+            "CG C.35",
+            "CG C.127"
+          ]
+        }
+      ],
+      "file": "POL-0073-base-destructor-public-virtual-or-protected.md",
+      "review_trigger": null
+    },
+    "POL-0074": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "A destructor never throws, and neither does deallocation, `swap`, or an exception copy",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "destructor exception safety",
+          "upstream": [
+            "CG C.36",
+            "CG C.37",
+            "CG E.16"
+          ]
+        }
+      ],
+      "file": "POL-0074-destructors-do-not-fail.md",
+      "review_trigger": null
+    },
+    "POL-0075": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "building-a-class",
+      "statement": "A default constructor produces a meaningful empty value, cheaply and without throwing",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "default construction",
+          "upstream": [
+            "CG C.43",
+            "CG C.44"
+          ]
+        }
+      ],
+      "file": "POL-0075-default-constructor-is-cheap-or-absent.md",
+      "review_trigger": null
+    },
+    "POL-0076": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "building-a-class",
+      "statement": "Where construction needs virtual behaviour, use a factory function",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "two-phase construction",
+          "upstream": [
+            "CG C.50"
+          ]
+        }
+      ],
+      "file": "POL-0076-factory-for-virtual-behaviour-at-construction.md",
+      "review_trigger": null
+    },
+    "POL-0077": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "building-a-class",
+      "statement": "Shared constructor work is delegated, not duplicated",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "constructor delegation",
+          "upstream": [
+            "CG C.51",
+            "CG C.52"
+          ]
+        }
+      ],
+      "file": "POL-0077-delegating-and-inheriting-constructors.md",
+      "review_trigger": null
+    },
+    "POL-0078": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "Assignment is non-`virtual`, takes `const&` or `&&`, and returns `T&`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "assignment operator conventions",
+          "upstream": [
+            "CG C.60",
+            "CG C.63",
+            "CG F.47"
+          ]
+        }
+      ],
+      "file": "POL-0078-assignment-operator-shape.md",
+      "review_trigger": null
+    },
+    "POL-0079": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "A copy copies, a move leaves the source valid, and both handle self-assignment",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "copy and move semantics",
+          "upstream": [
+            "CG C.61",
+            "CG C.62",
+            "CG C.64",
+            "CG C.65"
+          ]
+        }
+      ],
+      "file": "POL-0079-copy-copies-move-leaves-valid.md",
+      "review_trigger": null
+    },
+    "POL-0080": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "A move operation is `noexcept` exactly when moving every member is non-throwing",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "8. Special members and value semantics",
+          "upstream": [
+            "CG C.66"
+          ]
+        }
+      ],
+      "file": "POL-0080-move-operations-noexcept.md",
+      "review_trigger": null
+    },
+    "POL-0081": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "A polymorphic class suppresses public copy and move, and clones instead",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "polymorphic copying",
+          "upstream": [
+            "CG C.67",
+            "CG C.130"
+          ]
+        }
+      ],
+      "file": "POL-0081-polymorphic-types-suppress-copy.md",
+      "review_trigger": null
+    },
+    "POL-0082": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "Say `= default` for the compiler's version and `= delete` to remove one",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "8. Special members and value semantics",
+          "upstream": [
+            "CG C.80",
+            "CG C.81"
+          ]
+        }
+      ],
+      "file": "POL-0082-default-and-delete-are-explicit.md",
+      "review_trigger": null
+    },
+    "POL-0083": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "Never call a virtual function from a constructor or destructor",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: is inheritance right",
+          "upstream": [
+            "CG C.82"
+          ]
+        }
+      ],
+      "file": "POL-0083-no-virtual-calls-during-construction.md",
+      "review_trigger": null
+    },
+    "POL-0084": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "building-a-class",
+      "statement": "Where a type needs `swap`, it is `noexcept` and cannot fail",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "swap",
+          "upstream": [
+            "CG C.83",
+            "CG C.84",
+            "CG C.85"
+          ]
+        }
+      ],
+      "file": "POL-0084-swap-is-noexcept-and-cannot-fail.md",
+      "review_trigger": null
+    },
+    "POL-0085": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "`operator==` is a non-member, symmetric, `noexcept` where it can be, and not on a base",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "comparison operators",
+          "upstream": [
+            "CG C.86",
+            "CG C.87"
+          ]
+        }
+      ],
+      "file": "POL-0085-equality-is-symmetric.md",
+      "review_trigger": null
+    },
+    "POL-0086": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "A `std::hash` specialization is `noexcept` and agrees with `operator==`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "hashing",
+          "upstream": [
+            "CG C.89"
+          ]
+        }
+      ],
+      "file": "POL-0086-hash-is-noexcept.md",
+      "review_trigger": null
+    },
+    "POL-0087": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "Objects are copied by their constructors and assignment operators, not by `memcpy`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "object copying",
+          "upstream": [
+            "CG C.90",
+            "CG SL.con.4"
+          ]
+        }
+      ],
+      "file": "POL-0087-no-memcpy-over-objects.md",
+      "review_trigger": null
+    },
+    "POL-0088": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "building-a-class",
+      "statement": "A container written here follows the standard library's shape",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "container requirements",
+          "upstream": [
+            "CG C.100",
+            "CG C.101",
+            "CG C.102",
+            "CG C.103",
+            "CG C.104"
+          ]
+        }
+      ],
+      "file": "POL-0088-container-follows-the-standard-library.md",
+      "review_trigger": null
+    },
+    "POL-0089": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "building-a-class",
+      "statement": "A handle that stands in for one object provides `*` and `->`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "smart pointer interface",
+          "upstream": [
+            "CG C.109"
+          ]
+        }
+      ],
+      "file": "POL-0089-resource-handle-pointer-semantics.md",
+      "review_trigger": null
+    },
+    "POL-0090": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-representation",
+      "statement": "A base used as an interface is pure abstract",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: is inheritance right",
+          "upstream": [
+            "CG C.3",
+            "CG C.121",
+            "CG C.122"
+          ]
+        }
+      ],
+      "file": "POL-0090-interface-base-is-pure-abstract.md",
+      "review_trigger": null
+    },
+    "POL-0091": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "building-a-class",
+      "statement": "An abstract class usually needs no user-written constructor",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "abstract class construction",
+          "upstream": [
+            "CG C.126"
+          ]
+        }
+      ],
+      "file": "POL-0091-abstract-class-needs-no-constructor.md",
+      "review_trigger": null
+    },
+    "POL-0092": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "A virtual function specifies exactly one of `virtual`, `override`, or `final`",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: is inheritance right",
+          "upstream": [
+            "CG C.128"
+          ]
+        }
+      ],
+      "file": "POL-0092-virtual-override-final-exactly-one.md",
+      "review_trigger": null
+    },
+    "POL-0093": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "choosing-a-representation",
+      "statement": "Multiple inheritance combines interfaces, not implementations",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "multiple inheritance",
+          "upstream": [
+            "CG C.135",
+            "CG C.136",
+            "CG C.137"
+          ]
+        }
+      ],
+      "file": "POL-0093-multiple-inheritance-combines-interfaces.md",
+      "review_trigger": null
+    },
+    "POL-0094": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "A derived class that overloads an inherited name re-exposes the base overloads with `using`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "name hiding",
+          "upstream": [
+            "CG C.138"
+          ]
+        }
+      ],
+      "file": "POL-0094-using-declaration-restores-overload-set.md",
+      "review_trigger": null
+    },
+    "POL-0095": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "building-a-class",
+      "statement": "Use `final` on a class only to state a real design closure",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "final",
+          "upstream": [
+            "CG C.139"
+          ]
+        }
+      ],
+      "file": "POL-0095-final-sparingly.md",
+      "review_trigger": null
+    },
+    "POL-0096": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "A virtual function and its overriders declare the same default arguments, or none",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "virtual default arguments",
+          "upstream": [
+            "CG C.140"
+          ]
+        }
+      ],
+      "file": "POL-0096-no-differing-default-arguments-on-overrides.md",
+      "review_trigger": null
+    },
+    "POL-0097": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-representation",
+      "statement": "A polymorphic base is passed and stored through a pointer or reference",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "object slicing",
+          "upstream": [
+            "CG C.145",
+            "CG C.152",
+            "CG ES.63"
+          ]
+        }
+      ],
+      "file": "POL-0097-polymorphic-objects-by-handle.md",
+      "review_trigger": null
+    },
+    "POL-0098": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-representation",
+      "statement": "Prefer a virtual function to a cast; where navigation is unavoidable, `dynamic_cast`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "hierarchy navigation",
+          "upstream": [
+            "CG C.146",
+            "CG C.147",
+            "CG C.148",
+            "CG C.153"
+          ]
+        }
+      ],
+      "file": "POL-0098-virtual-function-over-cast.md",
+      "review_trigger": null
+    },
+    "POL-0099": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "An operator keeps its conventional meaning, or it is a named function",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "operator overloading",
+          "upstream": [
+            "CG C.160",
+            "CG C.162",
+            "CG C.163",
+            "CG C.167"
+          ]
+        }
+      ],
+      "file": "POL-0099-operators-keep-their-meaning.md",
+      "review_trigger": null
+    },
+    "POL-0100": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "A symmetric operator is a non-member in the namespace of its operands",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "operator placement",
+          "upstream": [
+            "CG C.161",
+            "CG C.168"
+          ]
+        }
+      ],
+      "file": "POL-0100-symmetric-operators-are-non-member.md",
+      "review_trigger": null
+    },
+    "POL-0101": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "building-a-class",
+      "statement": "No implicit conversion operators, and no overloaded unary `&`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "conversion operators",
+          "upstream": [
+            "CG C.164",
+            "CG C.166"
+          ]
+        }
+      ],
+      "file": "POL-0101-no-implicit-conversion-operators.md",
+      "review_trigger": null
+    },
+    "POL-0102": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-a-function",
+      "statement": "A customization point is an unqualified call, and every other call is qualified",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "customization points",
+          "upstream": [
+            "CG C.165",
+            "CG T.69"
+          ]
+        }
+      ],
+      "file": "POL-0102-customization-point-is-an-unqualified-call.md",
+      "review_trigger": null
+    },
+    "POL-0103": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-a-function",
+      "statement": "A lambda that needs to handle several types is a generic lambda",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "generic lambdas",
+          "upstream": [
+            "CG C.170"
+          ]
+        }
+      ],
+      "file": "POL-0103-generic-lambda-instead-of-overload-set.md",
+      "review_trigger": null
+    },
+    "POL-0104": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "No macros for constants, functions, or program text",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "preprocessor use",
+          "upstream": [
+            "CG Enum.1",
+            "CG ES.30",
+            "CG ES.31"
+          ]
+        }
+      ],
+      "file": "POL-0104-no-macros.md",
+      "review_trigger": null
+    },
+    "POL-0105": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-representation",
+      "statement": "An enumeration is an `enum class`",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "12. Enumerations",
+          "upstream": [
+            "CG Enum.2",
+            "CG Enum.3"
+          ]
+        }
+      ],
+      "file": "POL-0105-enum-class-always.md",
+      "review_trigger": null
+    },
+    "POL-0106": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "choosing-a-representation",
+      "statement": "Operations on an enumeration are named functions beside it",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "enumeration interfaces",
+          "upstream": [
+            "CG Enum.4"
+          ]
+        }
+      ],
+      "file": "POL-0106-enum-operations-are-named-functions.md",
+      "review_trigger": null
+    },
+    "POL-0107": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-representation",
+      "statement": "An enumeration has a name",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "enumeration declarations",
+          "upstream": [
+            "CG Enum.6"
+          ]
+        }
+      ],
+      "file": "POL-0107-no-unnamed-enumerations.md",
+      "review_trigger": null
+    },
+    "POL-0108": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "choosing-a-representation",
+      "statement": "Specify an underlying type or explicit enumerator values only when something depends on them",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "enumeration representation",
+          "upstream": [
+            "CG Enum.7",
+            "CG Enum.8"
+          ]
+        }
+      ],
+      "file": "POL-0108-enum-values-only-when-they-matter.md",
+      "review_trigger": null
+    },
+    "POL-0109": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "deciding-ownership",
+      "statement": "Every resource is held by an object whose destructor releases it",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "RAII",
+          "upstream": [
+            "CG R.1",
+            "CG E.6"
+          ]
+        }
+      ],
+      "file": "POL-0109-raii.md",
+      "review_trigger": null
+    },
+    "POL-0110": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "deciding-ownership",
+      "statement": "No explicit `new`, `delete`, `malloc`, or `free`",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "3. Ownership",
+          "upstream": [
+            "CG R.10",
+            "CG R.11",
+            "CG ES.60",
+            "CG ES.61"
+          ]
+        }
+      ],
+      "file": "POL-0110-no-explicit-new-or-malloc.md",
+      "review_trigger": null
+    },
+    "POL-0111": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "deciding-ownership",
+      "statement": "An owned object is constructed by `make_unique` or `make_shared`, one per statement",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "3. Ownership",
+          "upstream": [
+            "CG C.149",
+            "CG C.150",
+            "CG C.151",
+            "CG R.12",
+            "CG R.13",
+            "CG R.22",
+            "CG R.23"
+          ]
+        }
+      ],
+      "file": "POL-0111-make-unique-and-make-shared.md",
+      "review_trigger": null
+    },
+    "POL-0112": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "deciding-ownership",
+      "statement": "A type that overloads allocation overloads the matching deallocation",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "allocation overloads",
+          "upstream": [
+            "CG R.15"
+          ]
+        }
+      ],
+      "file": "POL-0112-matched-allocation-pairs.md",
+      "review_trigger": null
+    },
+    "POL-0113": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "deciding-ownership",
+      "statement": "Where shared ownership can form a cycle, the back edge is a `weak_ptr`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "reference cycles",
+          "upstream": [
+            "CG R.24"
+          ]
+        }
+      ],
+      "file": "POL-0113-weak-ptr-breaks-cycles.md",
+      "review_trigger": null
+    },
+    "POL-0114": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "deciding-ownership",
+      "statement": "A project smart pointer follows the standard library's shape",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "3. Ownership",
+          "upstream": [
+            "CG R.31"
+          ]
+        }
+      ],
+      "file": "POL-0114-custom-smart-pointer-follows-std.md",
+      "review_trigger": null
+    },
+    "POL-0115": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "deciding-ownership",
+      "statement": "Do not pass a pointer or reference taken from a smart pointer that may be reseated",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "aliased smart pointers",
+          "upstream": [
+            "CG R.37"
+          ]
+        }
+      ],
+      "file": "POL-0115-no-borrow-from-aliased-smart-pointer.md",
+      "review_trigger": null
+    },
+    "POL-0116": {
+      "layer": "policy",
+      "kind": "anti-pattern",
+      "topic": "deciding-ownership",
+      "statement": "`std::shared_ptr` as the default for anything heap-allocated",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: reflexive shared_ptr",
+          "upstream": [
+            "CG R.21"
+          ]
+        }
+      ],
+      "file": "POL-0116-reflexive-shared-ptr.md",
+      "review_trigger": null
+    },
+    "POL-0117": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-an-expression",
+      "statement": "Reach for the abstraction before the language feature",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "levels of abstraction",
+          "upstream": [
+            "CG ES.2"
+          ]
+        }
+      ],
+      "file": "POL-0117-abstraction-over-language-feature.md",
+      "review_trigger": null
+    },
+    "POL-0118": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "Logic that would have to change in two places lives in one",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: parallel near-duplicates",
+          "upstream": [
+            "CG ES.3"
+          ]
+        }
+      ],
+      "file": "POL-0118-one-definition-of-shared-logic.md",
+      "review_trigger": null
+    },
+    "POL-0119": {
+      "layer": "policy",
+      "kind": "anti-pattern",
+      "topic": "writing-a-function",
+      "statement": "Two functions containing logic that must evolve together",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: parallel near-duplicates",
+          "upstream": [
+            "CG ES.3"
+          ]
+        }
+      ],
+      "file": "POL-0119-parallel-near-duplicates.md",
+      "review_trigger": null
+    },
+    "POL-0120": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "A name is introduced where it gets its value, in the smallest scope that needs it",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "declaration scope",
+          "upstream": [
+            "CG ES.5",
+            "CG ES.6",
+            "CG ES.21",
+            "CG ES.22"
+          ]
+        }
+      ],
+      "file": "POL-0120-name-introduced-where-valued.md",
+      "review_trigger": null
+    },
+    "POL-0121": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "One variable, one purpose, and no name reused in a nested scope",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "variable reuse",
+          "upstream": [
+            "CG ES.12",
+            "CG ES.26"
+          ]
+        }
+      ],
+      "file": "POL-0121-one-variable-one-purpose.md",
+      "review_trigger": null
+    },
+    "POL-0122": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "naming",
+      "statement": "Two names in the same scope differ by more than a character",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "name distinguishability",
+          "upstream": [
+            "CG ES.8"
+          ]
+        }
+      ],
+      "file": "POL-0122-no-similar-looking-names.md",
+      "review_trigger": null
+    },
+    "POL-0123": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "`auto` where the type is already on the line or unspellable; the spelled type otherwise",
+      "attribution": [
+        {
+          "source": "testimony/coding-rules-2026-07.md",
+          "locator": "auto #1",
+          "upstream": [
+            "CG ES.11",
+            "CG T.12"
+          ]
+        }
+      ],
+      "file": "POL-0123-auto-where-the-type-is-redundant.md",
+      "review_trigger": null
+    },
+    "POL-0124": {
+      "layer": "policy",
+      "kind": "anti-pattern",
+      "topic": "everyday-declarations",
+      "statement": "`auto` on every declaration",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: auto by default",
+          "upstream": [
+            "CG ES.11"
+          ]
+        }
+      ],
+      "file": "POL-0124-auto-by-default.md",
+      "review_trigger": null
+    },
+    "POL-0125": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "Every object is initialized where it is declared, with braces",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "initialization",
+          "upstream": [
+            "CG ES.20",
+            "CG ES.23",
+            "CG ES.64",
+            "CG T.68"
+          ]
+        }
+      ],
+      "file": "POL-0125-everything-is-initialized.md",
+      "review_trigger": null
+    },
+    "POL-0126": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "everyday-declarations",
+      "statement": "Write `const` first and remove it when you need to mutate",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: immutability by default",
+          "upstream": [
+            "CG P.10",
+            "CG Con.1",
+            "CG Con.4",
+            "CG ES.25"
+          ]
+        }
+      ],
+      "file": "POL-0126-immutability-by-default.md",
+      "review_trigger": null
+    },
+    "POL-0127": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "A non-mutating member function is `const`; a borrowed input is `const&`",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "6. Immutability",
+          "upstream": [
+            "CG Con.2",
+            "CG Con.3"
+          ]
+        }
+      ],
+      "file": "POL-0127-const-on-what-does-not-mutate.md",
+      "review_trigger": null
+    },
+    "POL-0128": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "A fixed-size sequence is `std::array`; a growing one is `std::vector`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "array types",
+          "upstream": [
+            "CG ES.27",
+            "CG SL.con.1"
+          ]
+        }
+      ],
+      "file": "POL-0128-fixed-size-local-sequence.md",
+      "review_trigger": null
+    },
+    "POL-0129": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "everyday-declarations",
+      "statement": "Where a `const` value takes several steps to compute, initialize it with an immediately-invoked lambda",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "complex initialization",
+          "upstream": [
+            "CG ES.28"
+          ]
+        }
+      ],
+      "file": "POL-0129-lambda-for-complex-const-init.md",
+      "review_trigger": null
+    },
+    "POL-0130": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "One expression does one thing, and precedence is parenthesized when it is not obvious",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "expression complexity",
+          "upstream": [
+            "CG ES.40",
+            "CG ES.41"
+          ]
+        }
+      ],
+      "file": "POL-0130-simple-expressions.md",
+      "review_trigger": null
+    },
+    "POL-0131": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-an-expression",
+      "statement": "Pointer expressions stay simple: dereference, compare to null, nothing else",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "pointer expressions",
+          "upstream": [
+            "CG ES.42"
+          ]
+        }
+      ],
+      "file": "POL-0131-simple-pointer-use.md",
+      "review_trigger": null
+    },
+    "POL-0132": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "No expression depends on the order its subexpressions run in",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "evaluation order",
+          "upstream": [
+            "CG ES.43",
+            "CG ES.44"
+          ]
+        }
+      ],
+      "file": "POL-0132-no-evaluation-order-dependence.md",
+      "review_trigger": null
+    },
+    "POL-0133": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "A literal that carries meaning gets a name",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: magic number",
+          "upstream": [
+            "CG ES.45"
+          ]
+        }
+      ],
+      "file": "POL-0133-named-constants.md",
+      "review_trigger": null
+    },
+    "POL-0134": {
+      "layer": "policy",
+      "kind": "anti-pattern",
+      "topic": "everyday-declarations",
+      "statement": "An unnamed numeric literal that carries a decision",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: magic number",
+          "upstream": [
+            "CG ES.45"
+          ]
+        }
+      ],
+      "file": "POL-0134-magic-number.md",
+      "review_trigger": null
+    },
+    "POL-0135": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "Quantities that may go below zero use signed arithmetic; unsigned arithmetic is deliberate",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Divergences: [CG ES.107]",
+          "upstream": [
+            "CG ES.100",
+            "CG ES.101",
+            "CG ES.102",
+            "CG ES.106",
+            "CG ES.107"
+          ]
+        }
+      ],
+      "file": "POL-0135-signed-arithmetic-unsigned-bits.md",
+      "review_trigger": null
+    },
+    "POL-0136": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "A narrowing conversion is written out or it is a defect",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "arithmetic conversions",
+          "upstream": [
+            "CG ES.46"
+          ]
+        }
+      ],
+      "file": "POL-0136-no-narrowing-conversions.md",
+      "review_trigger": null
+    },
+    "POL-0137": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "A null pointer is `nullptr`",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "13. Standard-specific bans",
+          "upstream": [
+            "CG ES.47"
+          ]
+        }
+      ],
+      "file": "POL-0137-nullptr-not-zero.md",
+      "review_trigger": null
+    },
+    "POL-0138": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "Avoid casts; where one is unavoidable, use the named cast and never cast away `const`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "casting",
+          "upstream": [
+            "CG ES.48",
+            "CG ES.49",
+            "CG ES.50"
+          ]
+        }
+      ],
+      "file": "POL-0138-casts-are-named-and-rare.md",
+      "review_trigger": null
+    },
+    "POL-0139": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "iterating-a-sequence",
+      "statement": "Shape the code so there is no index to check",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "bounds safety",
+          "upstream": [
+            "CG ES.55",
+            "CG SL.con.3"
+          ]
+        }
+      ],
+      "file": "POL-0139-no-range-checks-at-use.md",
+      "review_trigger": null
+    },
+    "POL-0140": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "Write `std::move` only where a value is leaving this scope for another",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "move semantics",
+          "upstream": [
+            "CG ES.56"
+          ]
+        }
+      ],
+      "file": "POL-0140-move-only-when-moving-out.md",
+      "review_trigger": null
+    },
+    "POL-0141": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "Relationally compare pointers only within the same object or array",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "pointer comparison",
+          "upstream": [
+            "CG ES.62"
+          ]
+        }
+      ],
+      "file": "POL-0141-no-cross-object-pointer-comparison.md",
+      "review_trigger": null
+    },
+    "POL-0142": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "Establish that a pointer or iterator is valid before dereferencing it",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "pointer validity",
+          "upstream": [
+            "CG ES.65"
+          ]
+        }
+      ],
+      "file": "POL-0142-no-invalid-dereference.md",
+      "review_trigger": null
+    },
+    "POL-0143": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-statement",
+      "statement": "Branching on one value's alternatives is a `switch`, not an if/else chain",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "2. Closed-set variation",
+          "upstream": [
+            "CG ES.70"
+          ]
+        }
+      ],
+      "file": "POL-0143-switch-over-if-chain.md",
+      "review_trigger": null
+    },
+    "POL-0144": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-statement",
+      "statement": "Every `switch` arm ends in a jump, or in `[[fallthrough]]`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "switch fallthrough",
+          "upstream": [
+            "CG ES.78"
+          ]
+        }
+      ],
+      "file": "POL-0144-no-implicit-fallthrough.md",
+      "review_trigger": null
+    },
+    "POL-0145": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "choosing-a-statement",
+      "statement": "A `default` arm handles a genuinely common case, never a forgotten one",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "switch default",
+          "upstream": [
+            "CG ES.79"
+          ]
+        }
+      ],
+      "file": "POL-0145-default-arm-is-for-common-cases.md",
+      "review_trigger": null
+    },
+    "POL-0146": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "iterating-a-sequence",
+      "statement": "Walking a whole container is a range-`for`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "loop selection",
+          "upstream": [
+            "CG ES.71"
+          ]
+        }
+      ],
+      "file": "POL-0146-range-for-preferred.md",
+      "review_trigger": null
+    },
+    "POL-0147": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "choosing-a-statement",
+      "statement": "`for` when there is an obvious loop variable, `while` when there is not",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "loop selection",
+          "upstream": [
+            "CG ES.72",
+            "CG ES.73"
+          ]
+        }
+      ],
+      "file": "POL-0147-for-when-there-is-a-loop-variable.md",
+      "review_trigger": null
+    },
+    "POL-0148": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "iterating-a-sequence",
+      "statement": "The loop variable is declared in the initializer and not modified in the body",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "loop variables",
+          "upstream": [
+            "CG ES.74",
+            "CG ES.86"
+          ]
+        }
+      ],
+      "file": "POL-0148-loop-variable-scope-and-stability.md",
+      "review_trigger": null
+    },
+    "POL-0149": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "choosing-a-statement",
+      "statement": "Avoid `do`-statements",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "loop forms",
+          "upstream": [
+            "CG ES.75"
+          ]
+        }
+      ],
+      "file": "POL-0149-no-do-statement.md",
+      "review_trigger": null
+    },
+    "POL-0150": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-statement",
+      "statement": "No `goto`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "unstructured control flow",
+          "upstream": [
+            "CG ES.76"
+          ]
+        }
+      ],
+      "file": "POL-0150-no-goto.md",
+      "review_trigger": null
+    },
+    "POL-0151": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "choosing-a-statement",
+      "statement": "Prefer a loop whose condition says when it stops",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "loop exits",
+          "upstream": [
+            "CG ES.77"
+          ]
+        }
+      ],
+      "file": "POL-0151-minimize-break-and-continue.md",
+      "review_trigger": null
+    },
+    "POL-0152": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "A local variable has a name, or it is not a variable",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "unnamed objects",
+          "upstream": [
+            "CG ES.84",
+            "CG CP.44"
+          ]
+        }
+      ],
+      "file": "POL-0152-no-unnamed-local.md",
+      "review_trigger": null
+    },
+    "POL-0153": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "choosing-a-statement",
+      "statement": "An intentionally empty statement is visible",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "empty statements",
+          "upstream": [
+            "CG ES.85"
+          ]
+        }
+      ],
+      "file": "POL-0153-visible-empty-statement.md",
+      "review_trigger": null
+    },
+    "POL-0154": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "A condition that is already `bool` is not compared to one",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "boolean conditions",
+          "upstream": [
+            "CG ES.87"
+          ]
+        }
+      ],
+      "file": "POL-0154-no-redundant-boolean-comparison.md",
+      "review_trigger": null
+    },
+    "POL-0155": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "Establish the range before the arithmetic",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "arithmetic ranges",
+          "upstream": [
+            "CG ES.103",
+            "CG ES.104",
+            "CG ES.105"
+          ]
+        }
+      ],
+      "file": "POL-0155-no-overflow-or-divide-by-zero.md",
+      "review_trigger": null
+    },
+    "POL-0156": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "optimizing",
+      "statement": "Optimize only what a measurement named",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tooling Commitments",
+          "upstream": [
+            "CG Per.1",
+            "CG Per.2",
+            "CG Per.3",
+            "CG Per.4",
+            "CG Per.5",
+            "CG Per.6"
+          ]
+        }
+      ],
+      "file": "POL-0156-optimize-what-measurement-named.md",
+      "review_trigger": null
+    },
+    "POL-0157": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "optimizing",
+      "statement": "Leave the optimizer room: concrete types, contiguous data, no hidden indirection",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "designing for optimization",
+          "upstream": [
+            "CG Per.7",
+            "CG Per.10"
+          ]
+        }
+      ],
+      "file": "POL-0157-design-to-enable-optimization.md",
+      "review_trigger": null
+    },
+    "POL-0158": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "optimizing",
+      "statement": "Delete an alias or an indirection that adds nothing",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "redundant indirection",
+          "upstream": [
+            "CG Per.12",
+            "CG Per.13"
+          ]
+        }
+      ],
+      "file": "POL-0158-remove-redundant-indirection.md",
+      "review_trigger": null
+    },
+    "POL-0159": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "optimizing",
+      "statement": "Allocate outside the loop, and reserve when the size is known",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "allocation cost",
+          "upstream": [
+            "CG Per.14"
+          ]
+        }
+      ],
+      "file": "POL-0159-minimize-allocations.md",
+      "review_trigger": null
+    },
+    "POL-0160": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "optimizing",
+      "statement": "Once measurement says layout matters, make the data compact and walk it in order",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "data layout",
+          "upstream": [
+            "CG Per.16",
+            "CG Per.17",
+            "CG Per.18",
+            "CG Per.19"
+          ]
+        }
+      ],
+      "file": "POL-0160-layout-follows-access.md",
+      "review_trigger": null
+    },
+    "POL-0163": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "running-concurrently",
+      "statement": "A type is single-threaded by contract until its header says otherwise",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.1"
+          ]
+        }
+      ],
+      "file": "POL-0163-single-threaded-by-contract.md",
+      "review_trigger": null
+    },
+    "POL-0164": {
+      "layer": "policy",
+      "kind": "anti-pattern",
+      "topic": "running-concurrently",
+      "statement": "A `std::mutex` member added to make a class feel thread-safe",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: cargo-culted mutex",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0164-cargo-culted-mutex.md",
+      "review_trigger": null
+    },
+    "POL-0165": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "running-concurrently",
+      "statement": "Shared mutable state is reached under a lock or through an atomic, and there is as little of it as possible",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.2",
+            "CG CP.3"
+          ]
+        }
+      ],
+      "file": "POL-0165-no-data-races.md",
+      "review_trigger": null
+    },
+    "POL-0166": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "running-concurrently",
+      "statement": "Express concurrent work as a task returning a value, not as a thread mutating state",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.4",
+            "CG CP.60",
+            "CG CP.61"
+          ]
+        }
+      ],
+      "file": "POL-0166-think-in-tasks.md",
+      "review_trigger": null
+    },
+    "POL-0167": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "running-concurrently",
+      "statement": "`volatile` is for memory outside the program; synchronization is `std::atomic`",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.8",
+            "CG CP.200"
+          ]
+        }
+      ],
+      "file": "POL-0167-volatile-is-not-synchronization.md",
+      "review_trigger": null
+    },
+    "POL-0169": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "running-concurrently",
+      "statement": "A lock is a named RAII object; never a bare `lock()`/`unlock()` pair",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.20"
+          ]
+        }
+      ],
+      "file": "POL-0169-locks-are-raii.md",
+      "review_trigger": null
+    },
+    "POL-0170": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "running-concurrently",
+      "statement": "Several mutexes are acquired in one `std::scoped_lock`",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.21"
+          ]
+        }
+      ],
+      "file": "POL-0170-acquire-multiple-locks-atomically.md",
+      "review_trigger": null
+    },
+    "POL-0171": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "running-concurrently",
+      "statement": "Never call a callback, a virtual function, or any code you do not control while holding a lock",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.22"
+          ]
+        }
+      ],
+      "file": "POL-0171-no-unknown-code-under-a-lock.md",
+      "review_trigger": null
+    },
+    "POL-0172": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "running-concurrently",
+      "statement": "A thread is owned by an object that joins it in its destructor; nothing is detached",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.23",
+            "CG CP.24",
+            "CG CP.25",
+            "CG CP.26"
+          ]
+        }
+      ],
+      "file": "POL-0172-threads-are-owned-and-joined.md",
+      "review_trigger": null
+    },
+    "POL-0173": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "running-concurrently",
+      "statement": "Small data crosses a thread boundary by value; shared ownership crosses as `shared_ptr`",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.31",
+            "CG CP.32"
+          ]
+        }
+      ],
+      "file": "POL-0173-pass-data-between-threads-by-value.md",
+      "review_trigger": null
+    },
+    "POL-0174": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "running-concurrently",
+      "statement": "A wait always names the condition it is waiting for",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.42"
+          ]
+        }
+      ],
+      "file": "POL-0174-wait-on-a-condition.md",
+      "review_trigger": null
+    },
+    "POL-0175": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "running-concurrently",
+      "statement": "Do the work outside the lock and hold it only to publish",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.43"
+          ]
+        }
+      ],
+      "file": "POL-0175-short-critical-sections.md",
+      "review_trigger": null
+    },
+    "POL-0176": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "running-concurrently",
+      "statement": "A mutex is declared with the data it guards, and nothing else reaches that data",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.50"
+          ]
+        }
+      ],
+      "file": "POL-0176-mutex-lives-with-its-data.md",
+      "review_trigger": null
+    },
+    "POL-0177": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "running-concurrently",
+      "statement": "Lock-free code needs a measurement, a cited algorithm, and a reviewer",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "lock-free programming",
+          "upstream": [
+            "CG CP.100",
+            "CG CP.101",
+            "CG CP.102"
+          ]
+        }
+      ],
+      "file": "POL-0177-lock-free-is-a-last-resort.md",
+      "review_trigger": null
+    },
+    "POL-0178": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "running-concurrently",
+      "statement": "Lazy run-time initialization uses a function-local `static` or `std::call_once`",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "10. Concurrency",
+          "upstream": [
+            "CG CP.110",
+            "CG CP.111"
+          ]
+        }
+      ],
+      "file": "POL-0178-one-time-init-is-provided.md",
+      "review_trigger": null
+    },
+    "POL-0179": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "coroutines",
+      "statement": "A coroutine owns state needed after suspension",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Coroutines",
+          "upstream": [
+            "CG CP.53"
+          ]
+        }
+      ],
+      "file": "POL-0179-coroutine-parameters-by-value.md",
+      "review_trigger": null
+    },
+    "POL-0180": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "coroutines",
+      "statement": "A coroutine lambda is captureless; state is passed as by-value parameters",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Coroutines",
+          "upstream": [
+            "CG CP.51"
+          ]
+        }
+      ],
+      "file": "POL-0180-coroutine-lambda-captures-by-value.md",
+      "review_trigger": null
+    },
+    "POL-0181": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "coroutines",
+      "statement": "No lock or other synchronization primitive is held across a `co_await`",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Coroutines",
+          "upstream": [
+            "CG CP.52"
+          ]
+        }
+      ],
+      "file": "POL-0181-no-locks-across-suspension.md",
+      "review_trigger": null
+    },
+    "POL-0182": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "coroutines",
+      "statement": "Beyond two or three `co_await` hops, use symmetric transfer",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Coroutines",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0182-bound-coroutine-chain-depth.md",
+      "review_trigger": null
+    },
+    "POL-0183": {
+      "layer": "policy",
+      "kind": "pattern",
+      "topic": "handling-failure",
+      "statement": "Pick the failure mechanism from what the caller needs",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: failure mechanism",
+          "upstream": [
+            "CG E.1",
+            "CG E.4"
+          ]
+        }
+      ],
+      "file": "POL-0183-failure-mechanism.md",
+      "review_trigger": null
+    },
+    "POL-0184": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "handling-failure",
+      "statement": "Exceptions are for genuinely exceptional conditions, never for control flow",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Divergences: [CG E.2], [CG I.10]",
+          "upstream": [
+            "CG E.2",
+            "CG E.3",
+            "CG I.10"
+          ]
+        }
+      ],
+      "file": "POL-0184-exceptions-are-exceptional.md",
+      "review_trigger": null
+    },
+    "POL-0185": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "handling-failure",
+      "statement": "Never throw while holding a resource that nothing will release",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "exception safety",
+          "upstream": [
+            "CG E.13"
+          ]
+        }
+      ],
+      "file": "POL-0185-no-throw-while-owning.md",
+      "review_trigger": null
+    },
+    "POL-0186": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "handling-failure",
+      "statement": "Throw a purpose-appropriate type by value; catch by `const&`, most-derived first",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: failure mechanism",
+          "upstream": [
+            "CG E.14",
+            "CG E.15",
+            "CG E.31"
+          ]
+        }
+      ],
+      "file": "POL-0186-exception-types-and-catching.md",
+      "review_trigger": null
+    },
+    "POL-0187": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "handling-failure",
+      "statement": "An exception is handled where it can be acted on, and translated exactly once",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: mid-stack exception translation",
+          "upstream": [
+            "CG E.17",
+            "CG E.18"
+          ]
+        }
+      ],
+      "file": "POL-0187-translate-exceptions-once.md",
+      "review_trigger": null
+    },
+    "POL-0188": {
+      "layer": "policy",
+      "kind": "anti-pattern",
+      "topic": "handling-failure",
+      "statement": "Catching at every layer to rethrow a different type",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: mid-stack exception translation",
+          "upstream": [
+            "CG E.17",
+            "CG E.18"
+          ]
+        }
+      ],
+      "file": "POL-0188-mid-stack-exception-translation.md",
+      "review_trigger": null
+    },
+    "POL-0189": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "handling-failure",
+      "statement": "Where no resource handle fits, use a scope guard",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "scope guards",
+          "upstream": [
+            "CG E.19"
+          ]
+        }
+      ],
+      "file": "POL-0189-scope-guard-for-cleanup.md",
+      "review_trigger": null
+    },
+    "POL-0190": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "handling-failure",
+      "statement": "A module compiled without exceptions states one error convention in its top-level header",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "5. Failure",
+          "upstream": [
+            "CG E.25",
+            "CG E.26",
+            "CG E.27"
+          ]
+        }
+      ],
+      "file": "POL-0190-exception-free-module-convention.md",
+      "review_trigger": null
+    },
+    "POL-0191": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "handling-failure",
+      "statement": "Failure is reported in the return value, never in global or thread-local state",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "error reporting",
+          "upstream": [
+            "CG E.28"
+          ]
+        }
+      ],
+      "file": "POL-0191-no-error-state-in-globals.md",
+      "review_trigger": null
+    },
+    "POL-0192": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "handling-failure",
+      "statement": "The only exception specification is `noexcept`",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "13. Standard-specific bans",
+          "upstream": [
+            "CG E.30"
+          ]
+        }
+      ],
+      "file": "POL-0192-no-exception-specifications.md",
+      "review_trigger": null
+    },
+    "POL-0193": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "handling-failure",
+      "statement": "No `setjmp` or `longjmp`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "non-local jumps",
+          "upstream": [
+            "CG SL.C.1"
+          ]
+        }
+      ],
+      "file": "POL-0193-no-setjmp.md",
+      "review_trigger": null
+    },
+    "POL-0194": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "placing-validation",
+      "statement": "Reading from outside the program validates, and reads whole items where it can",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Values #5",
+          "upstream": [
+            "CG SL.io.1",
+            "CG SL.io.2"
+          ]
+        }
+      ],
+      "file": "POL-0194-reading-validates.md",
+      "review_trigger": null
+    },
+    "POL-0195": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "Write the concrete type until a demonstrated generic requirement exists",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: premature template",
+          "upstream": [
+            "CG T.1",
+            "CG T.2",
+            "CG T.3"
+          ]
+        }
+      ],
+      "file": "POL-0195-templatize-on-the-third-caller.md",
+      "review_trigger": null
+    },
+    "POL-0196": {
+      "layer": "policy",
+      "kind": "anti-pattern",
+      "topic": "writing-a-function",
+      "statement": "`template<...>` as the first reach",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: premature template",
+          "upstream": [
+            "CG T.120"
+          ]
+        }
+      ],
+      "file": "POL-0196-premature-template.md",
+      "review_trigger": null
+    },
+    "POL-0197": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "No expression templates and no embedded DSL built out of operator overloads",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "expression templates",
+          "upstream": [
+            "CG T.4"
+          ]
+        }
+      ],
+      "file": "POL-0197-no-expression-templates.md",
+      "review_trigger": null
+    },
+    "POL-0198": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "choosing-a-representation",
+      "statement": "Keep the generic layer and the polymorphic layer distinct, and avoid type erasure",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "generic and object-oriented styles",
+          "upstream": [
+            "CG T.5",
+            "CG T.49"
+          ]
+        }
+      ],
+      "file": "POL-0198-generic-and-dynamic-stay-separate.md",
+      "review_trigger": null
+    },
+    "POL-0199": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "Every template parameter states its requirement",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "9. Generic code",
+          "upstream": [
+            "CG I.9",
+            "CG T.10",
+            "CG T.11",
+            "CG T.13",
+            "CG T.48"
+          ]
+        }
+      ],
+      "file": "POL-0199-constrain-every-template-parameter.md",
+      "review_trigger": null
+    },
+    "POL-0200": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "A concept names a semantic requirement with a complete set of operations",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "concept design",
+          "upstream": [
+            "CG T.20",
+            "CG T.21",
+            "CG T.22",
+            "CG T.23",
+            "CG T.26",
+            "CG T.41"
+          ]
+        }
+      ],
+      "file": "POL-0200-concepts-name-semantics.md",
+      "review_trigger": null
+    },
+    "POL-0201": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "Do not write a constraint and its negation as two overloads",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "constraint design",
+          "upstream": [
+            "CG T.25"
+          ]
+        }
+      ],
+      "file": "POL-0201-no-complementary-constraints.md",
+      "review_trigger": null
+    },
+    "POL-0202": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-a-function",
+      "statement": "Where two requirements differ only in meaning, distinguish them with a tag",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "tag types",
+          "upstream": [
+            "CG T.24"
+          ]
+        }
+      ],
+      "file": "POL-0202-tag-types-for-semantic-difference.md",
+      "review_trigger": null
+    },
+    "POL-0203": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-a-function",
+      "statement": "Pass an operation to an algorithm as a function object, not a function pointer",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "callables",
+          "upstream": [
+            "CG T.40"
+          ]
+        }
+      ],
+      "file": "POL-0203-function-objects-to-algorithms.md",
+      "review_trigger": null
+    },
+    "POL-0204": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "everyday-declarations",
+      "statement": "An alias is a `using` declaration, and it hides a detail worth hiding",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "type aliases",
+          "upstream": [
+            "CG T.42",
+            "CG T.43"
+          ]
+        }
+      ],
+      "file": "POL-0204-aliases-are-using-declarations.md",
+      "review_trigger": null
+    },
+    "POL-0205": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-a-function",
+      "statement": "Where class template arguments should be deduced, provide a `make_*` function",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "9. Generic code",
+          "upstream": [
+            "CG T.44"
+          ]
+        }
+      ],
+      "file": "POL-0205-deduce-through-a-factory.md",
+      "review_trigger": null
+    },
+    "POL-0206": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "A widely visible template has a constraint, or a name nobody else would choose",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "overload set pollution",
+          "upstream": [
+            "CG T.47"
+          ]
+        }
+      ],
+      "file": "POL-0206-no-unconstrained-templates-with-common-names.md",
+      "review_trigger": null
+    },
+    "POL-0207": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "A template makes non-parameter dependencies explicit and stable",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "template name lookup",
+          "upstream": [
+            "CG T.60"
+          ]
+        }
+      ],
+      "file": "POL-0207-minimize-template-context-dependencies.md",
+      "review_trigger": null
+    },
+    "POL-0208": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-a-function",
+      "statement": "A member that does not use a template parameter does not depend on it",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "template instantiation cost",
+          "upstream": [
+            "CG T.61",
+            "CG T.62"
+          ]
+        }
+      ],
+      "file": "POL-0208-do-not-over-parameterize.md",
+      "review_trigger": null
+    },
+    "POL-0209": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "Specialize class templates; overload function templates",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "specialization",
+          "upstream": [
+            "CG T.64",
+            "CG T.65",
+            "CG T.67",
+            "CG T.144"
+          ]
+        }
+      ],
+      "file": "POL-0209-specialize-classes-overload-functions.md",
+      "review_trigger": null
+    },
+    "POL-0210": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "choosing-a-representation",
+      "statement": "Do not templatize a hierarchy, and do not put derived objects in an array",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "templates and inheritance",
+          "upstream": [
+            "CG T.80",
+            "CG T.81",
+            "CG T.82",
+            "CG T.83"
+          ]
+        }
+      ],
+      "file": "POL-0210-templates-and-hierarchies-do-not-mix.md",
+      "review_trigger": null
+    },
+    "POL-0211": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "crossing-the-ffi-boundary",
+      "statement": "Where an interface must be ABI-stable, the template is a thin layer over a non-template core",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "FFI Conventions",
+          "upstream": [
+            "CG T.84"
+          ]
+        }
+      ],
+      "file": "POL-0211-non-template-core-for-abi.md",
+      "review_trigger": null
+    },
+    "POL-0212": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "A variadic template is for arguments of differing types; a sequence view is for the rest",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "9. Generic code",
+          "upstream": [
+            "CG T.102",
+            "CG T.103"
+          ]
+        }
+      ],
+      "file": "POL-0212-variadic-only-for-heterogeneous-arguments.md",
+      "review_trigger": null
+    },
+    "POL-0213": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "Compute types with aliases and values with `constexpr` functions; nothing deeper",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "9. Generic code",
+          "upstream": [
+            "CG T.120",
+            "CG T.121",
+            "CG T.122",
+            "CG T.124",
+            "CG T.125"
+          ]
+        }
+      ],
+      "file": "POL-0213-metaprogramming-is-a-last-resort.md",
+      "review_trigger": null
+    },
+    "POL-0214": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-a-function",
+      "statement": "A template that only works for one type is not a template",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "genericity",
+          "upstream": [
+            "CG T.143"
+          ]
+        }
+      ],
+      "file": "POL-0214-no-accidentally-non-generic-code.md",
+      "review_trigger": null
+    },
+    "POL-0215": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "A type that must satisfy a concept says so with a `static_assert` beside it",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "9. Generic code",
+          "upstream": [
+            "CG T.150"
+          ]
+        }
+      ],
+      "file": "POL-0215-static-assert-the-concept.md",
+      "review_trigger": null
+    },
+    "POL-0216": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "crossing-the-ffi-boundary",
+      "statement": "A C library remains C and is reached through one C++ wrapper",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "FFI Conventions",
+          "upstream": [
+            "CG CPL.1",
+            "CG CPL.2",
+            "CG CPL.3"
+          ]
+        }
+      ],
+      "file": "POL-0216-c-code-enters-through-a-wrapper.md",
+      "review_trigger": null
+    },
+    "POL-0217": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "structuring-modules-and-layers",
+      "statement": "A header declares; the source file defines",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: module boundary",
+          "upstream": [
+            "CG SF.2",
+            "CG SF.3"
+          ]
+        }
+      ],
+      "file": "POL-0217-headers-declare-sources-define.md",
+      "review_trigger": null
+    },
+    "POL-0218": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "structuring-modules-and-layers",
+      "statement": "Includes and library dependencies flow one way",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Dependency Direction",
+          "upstream": [
+            "CG SF.9",
+            "CG A.4"
+          ]
+        }
+      ],
+      "file": "POL-0218-dependencies-form-a-dag.md",
+      "review_trigger": null
+    },
+    "POL-0219": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "structuring-modules-and-layers",
+      "statement": "A part with its own reason to exist becomes a library, and stable code does not depend on unstable code",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Dependency Direction",
+          "upstream": [
+            "CG A.1",
+            "CG A.2"
+          ]
+        }
+      ],
+      "file": "POL-0219-reusable-parts-become-libraries.md",
+      "review_trigger": null
+    },
+    "POL-0220": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "Nothing is added to namespace `std` except a permitted specialization",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "namespace std",
+          "upstream": [
+            "CG SL.3"
+          ]
+        }
+      ],
+      "file": "POL-0220-no-additions-to-namespace-std.md",
+      "review_trigger": null
+    },
+    "POL-0221": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-an-expression",
+      "statement": "Use the standard library through its typed interfaces",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "11. Strings and formatting",
+          "upstream": [
+            "CG SL.4"
+          ]
+        }
+      ],
+      "file": "POL-0221-type-safe-standard-library-use.md",
+      "review_trigger": null
+    },
+    "POL-0222": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-representation",
+      "statement": "The default container is `std::vector`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "container selection",
+          "upstream": [
+            "CG SL.con.2"
+          ]
+        }
+      ],
+      "file": "POL-0222-vector-by-default.md",
+      "review_trigger": null
+    },
+    "POL-0223": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "Own characters with `std::string`; refer to them with `std::string_view`",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "11. Strings and formatting",
+          "upstream": [
+            "CG SL.str.1",
+            "CG SL.str.2",
+            "CG SL.str.4",
+            "CG SL.str.5",
+            "CG SL.str.10",
+            "CG SL.str.11",
+            "CG SL.str.12"
+          ]
+        }
+      ],
+      "file": "POL-0223-own-with-string-refer-with-view.md",
+      "review_trigger": null
+    },
+    "POL-0224": {
+      "layer": "policy",
+      "kind": "anti-pattern",
+      "topic": "choosing-a-representation",
+      "statement": "A stored view with no enforced lifetime relationship",
+      "attribution": [
+        {
+          "source": "cpp-convention/mechanisms.md",
+          "locator": "4. Sequences",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0224-stored-view.md",
+      "review_trigger": null
+    },
+    "POL-0225": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "logging",
+      "statement": "Library code emits through the logger; streams belong to entry points",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Logging",
+          "upstream": [
+            "CG SL.io.3"
+          ]
+        }
+      ],
+      "file": "POL-0225-no-stream-output-in-library-code.md",
+      "review_trigger": null
+    },
+    "POL-0226": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "logging",
+      "statement": "Write `'\\n'`; flush deliberately",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "stream flushing",
+          "upstream": [
+            "CG SL.io.50",
+            "CG SL.io.10"
+          ]
+        }
+      ],
+      "file": "POL-0226-no-endl.md",
+      "review_trigger": null
+    },
+    "POL-0227": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-an-expression",
+      "statement": "Reinterpreting an object's bytes goes through `std::bit_cast` or a byte copy, never a `union`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "type punning",
+          "upstream": [
+            "CG C.183"
+          ]
+        }
+      ],
+      "file": "POL-0227-no-type-punning.md",
+      "review_trigger": null
+    },
+    "POL-0228": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "handling-failure",
+      "statement": "An input error names the operation, subject, constraint, and safe actual value",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tier 1 #6",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0228-four-part-error-message.md",
+      "review_trigger": null
+    },
+    "POL-0229": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "choosing-a-representation",
+      "statement": "A dimensioned scalar uses the lightest representation that prevents unit confusion",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Decision: when a thing becomes a type",
+          "upstream": [
+            "CG I.4"
+          ]
+        }
+      ],
+      "file": "POL-0229-strong-typedef-threshold.md",
+      "review_trigger": null
+    },
+    "POL-0230": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "crossing-the-ffi-boundary",
+      "statement": "The binding layer is the one place boundary ceremony is correct",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "FFI Conventions",
+          "upstream": [
+            "CG P.7"
+          ]
+        }
+      ],
+      "file": "POL-0230-binding-layer-is-a-declared-escape-hatch.md",
+      "review_trigger": null
+    },
+    "POL-0231": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-a-function",
+      "statement": "An unimplemented public function is deleted, or it is loud",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: empty-stub public function",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0231-unimplemented-function-is-absent-or-loud.md",
+      "review_trigger": null
+    },
+    "POL-0232": {
+      "layer": "policy",
+      "kind": "anti-pattern",
+      "topic": "writing-a-function",
+      "statement": "A public function returning `{}` because it is not written yet",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Trap: empty-stub public function",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0232-empty-stub-public-function.md",
+      "review_trigger": null
+    },
+    "POL-0233": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "crossing-the-ffi-boundary",
+      "statement": "Cross-language names are identical unless one explicit boundary mapping improves the public API",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "FFI Conventions",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0233-names-cross-unchanged.md",
+      "review_trigger": null
+    },
+    "POL-0234": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "crossing-the-ffi-boundary",
+      "statement": "An FFI entry point validates unless a single trusted wrapper established the contract",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "FFI Conventions",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0234-caller-validates-before-crossing.md",
+      "review_trigger": null
+    },
+    "POL-0235": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "crossing-the-ffi-boundary",
+      "statement": "Absence crosses as absence; NaN is never an absence sentinel",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "FFI Conventions",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0235-absence-maps-to-absence.md",
+      "review_trigger": null
+    },
+    "POL-0236": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "crossing-the-ffi-boundary",
+      "statement": "Unit conversion happens at the outer boundary, never at the FFI seam",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "FFI Conventions",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0236-units-convert-at-the-outer-boundary.md",
+      "review_trigger": "unit conversion occurs inside the system instead of at its outer boundary"
+    },
+    "POL-0237": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "crossing-the-ffi-boundary",
+      "statement": "Ownership across the boundary is by value or by a stated non-owning reference",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "FFI Conventions",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0237-ffi-ownership-is-explicit.md",
+      "review_trigger": null
+    },
+    "POL-0238": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "crossing-the-ffi-boundary",
+      "statement": "A structure shared across the boundary has one schema and one source of truth",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "FFI Conventions",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0238-shared-schema-has-one-source-of-truth.md",
+      "review_trigger": null
+    },
+    "POL-0239": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "structuring-modules-and-layers",
+      "statement": "A wrapper type lives at the layer that owns its precondition",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Dependency Direction",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0239-wrapper-type-lives-at-its-layer.md",
+      "review_trigger": null
+    },
+    "POL-0240": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-tests",
+      "statement": "A test targets the function or class that holds the logic",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Testing",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0240-test-where-the-logic-lives.md",
+      "review_trigger": "behavior is tested only through a distant layer instead of where its logic lives"
+    },
+    "POL-0241": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-tests",
+      "statement": "Do not test the language or the standard library",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Testing",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0241-do-not-test-the-language.md",
+      "review_trigger": null
+    },
+    "POL-0242": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-tests",
+      "statement": "Test the invariant; a trivial accessor usually needs no separate test",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Testing",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0242-test-the-invariant-not-the-accessor.md",
+      "review_trigger": null
+    },
+    "POL-0243": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-tests",
+      "statement": "A round-trip test asserts semantic equivalence, not textual identity",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Testing",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0243-round-trip-asserts-semantic-equivalence.md",
+      "review_trigger": null
+    },
+    "POL-0244": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-tests",
+      "statement": "One test per behaviour; check what exists before adding a file",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Testing",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0244-one-assertion-of-a-behaviour.md",
+      "review_trigger": null
+    },
+    "POL-0245": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-tests",
+      "statement": "A test is written in the project's framework",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Testing",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0245-use-the-project-test-framework.md",
+      "review_trigger": null
+    },
+    "POL-0246": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-tests",
+      "statement": "Deterministic structured output has a representative golden test",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Testing",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0246-golden-tested-structured-output.md",
+      "review_trigger": "structured output changes without a complete golden comparison"
+    },
+    "POL-0247": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "writing-tests",
+      "statement": "A suite that passes on a plausible wrong implementation is not testing",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Testing",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0247-include-a-test-that-would-fail.md",
+      "review_trigger": null
+    },
+    "POL-0248": {
+      "layer": "policy",
+      "kind": "standard",
+      "topic": "logging",
+      "statement": "Log levels have fixed meanings",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Logging",
+          "upstream": []
+        }
+      ],
+      "file": "POL-0248-log-levels-have-fixed-meanings.md",
+      "review_trigger": null
+    },
+    "POL-0249": {
+      "layer": "policy",
+      "kind": "guideline",
+      "topic": "writing-a-function",
+      "statement": "Shape value returns for copy elision",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "C++ [class.copy.elision], [stmt.return], and [dcl.init]; CG F.20 and F.48",
+          "upstream": [
+            "CG F.20",
+            "CG F.48"
+          ]
+        }
+      ],
+      "file": "POL-0249-preserve-copy-elision.md",
+      "review_trigger": "a value-returning function uses std::move on a local or selects named results with a conditional expression"
+    },
+    "STD-0001": {
+      "layer": "standard",
+      "group": "files-and-layout",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "Headers are `.hpp` and sources are `.cpp`",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Divergences: [CG SF.1]",
+          "upstream": [
+            "CG SF.1",
+            "CG NL.27"
+          ]
+        }
+      ],
+      "file": "STD-0001-file-extensions.md",
+      "review_trigger": "a C++ source or header uses a nonstandard file extension"
+    },
+    "STD-0002": {
+      "layer": "standard",
+      "group": "files-and-layout",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "File names are `snake_case`",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Naming",
+          "upstream": []
+        }
+      ],
+      "file": "STD-0002-file-naming.md",
+      "review_trigger": "a source filename does not use the project naming convention"
+    },
+    "STD-0003": {
+      "layer": "standard",
+      "group": "files-and-layout",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "Headers live under `include/<project>/<layer>/`, and namespaces nest by layer",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: module boundary",
+          "upstream": [
+            "CG SF.20"
+          ]
+        }
+      ],
+      "file": "STD-0003-directory-and-namespace-layout.md",
+      "review_trigger": "a file path, namespace, or layer placement disagrees with project structure"
+    },
+    "STD-0004": {
+      "layer": "standard",
+      "group": "files-and-layout",
+      "enforced_by": "clang-tidy",
+      "document": "standard.md",
+      "statement": "Include guards are `#ifndef PROJECT_COMPONENT_FILE_HPP`",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: module boundary",
+          "upstream": [
+            "CG SF.8"
+          ]
+        }
+      ],
+      "file": "STD-0004-include-guards.md",
+      "review_trigger": null
+    },
+    "STD-0005": {
+      "layer": "standard",
+      "group": "files-and-layout",
+      "enforced_by": "clang-format",
+      "document": "standard.md",
+      "statement": "Includes are grouped in four blocks, own header first",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: module boundary",
+          "upstream": [
+            "CG SF.4",
+            "CG SF.5",
+            "CG SF.10",
+            "CG SF.11",
+            "CG SF.12",
+            "CG SF.13"
+          ]
+        }
+      ],
+      "file": "STD-0005-include-order-and-form.md",
+      "review_trigger": null
+    },
+    "STD-0006": {
+      "layer": "standard",
+      "group": "files-and-layout",
+      "enforced_by": "clang-tidy",
+      "document": "standard.md",
+      "statement": "`using namespace` appears only inside a function body",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: module boundary",
+          "upstream": [
+            "CG SF.6",
+            "CG SF.7"
+          ]
+        }
+      ],
+      "file": "STD-0006-using-namespace-placement.md",
+      "review_trigger": null
+    },
+    "STD-0007": {
+      "layer": "standard",
+      "group": "files-and-layout",
+      "enforced_by": "clang-tidy",
+      "document": "standard.md",
+      "statement": "Internal entities live in an anonymous namespace in the source file",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Pattern: module boundary",
+          "upstream": [
+            "CG SF.21",
+            "CG SF.22"
+          ]
+        }
+      ],
+      "file": "STD-0007-anonymous-namespace.md",
+      "review_trigger": null
+    },
+    "STD-0008": {
+      "layer": "standard",
+      "group": "files-and-layout",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "A test lives beside what it tests, named `<unit>_test.cpp`",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Testing",
+          "upstream": []
+        }
+      ],
+      "file": "STD-0008-test-file-location.md",
+      "review_trigger": "a test is not placed beside the behavior it verifies"
+    },
+    "STD-0009": {
+      "layer": "standard",
+      "group": "names",
+      "enforced_by": "clang-tidy",
+      "document": "standard.md",
+      "statement": "Case is fixed by kind",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Naming",
+          "upstream": [
+            "CG NL.5",
+            "CG NL.8",
+            "CG NL.9",
+            "CG NL.10",
+            "CG ES.9",
+            "CG Enum.5",
+            "CG ES.32",
+            "CG ES.33"
+          ]
+        }
+      ],
+      "file": "STD-0009-case-table.md",
+      "review_trigger": null
+    },
+    "STD-0010": {
+      "layer": "standard",
+      "group": "names",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "An operation is named from the fixed verb vocabulary",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Naming Vocabulary",
+          "upstream": []
+        }
+      ],
+      "file": "STD-0010-operation-verb-vocabulary.md",
+      "review_trigger": "an operation name uses a verb outside the project vocabulary"
+    },
+    "STD-0011": {
+      "layer": "standard",
+      "group": "names",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "A name prefix states the return contract",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Naming Vocabulary",
+          "upstream": []
+        }
+      ],
+      "file": "STD-0011-return-contract-prefixes.md",
+      "review_trigger": "a function name obscures its return or failure contract"
+    },
+    "STD-0012": {
+      "layer": "standard",
+      "group": "names",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "A dimensioned value carries its unit in its type or name, at every interface",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tier 1 #5",
+          "upstream": [
+            "CG I.4",
+            "CG NL.19"
+          ]
+        }
+      ],
+      "file": "STD-0012-unit-suffixes.md",
+      "review_trigger": "a numeric interface omits the unit from its type or name"
+    },
+    "STD-0013": {
+      "layer": "standard",
+      "group": "names",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "Name length is proportional to scope",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "name length",
+          "upstream": [
+            "CG NL.7",
+            "CG ES.7",
+            "CG ES.8"
+          ]
+        }
+      ],
+      "file": "STD-0013-name-length-against-scope.md",
+      "review_trigger": "an identifier is too terse or verbose for its scope"
+    },
+    "STD-0014": {
+      "layer": "standard",
+      "group": "layout-of-the-line",
+      "enforced_by": "clang-format",
+      "document": "standard.md",
+      "statement": "Indentation is four spaces; the column limit is 100; braces are K&R-derived",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tooling Commitments",
+          "upstream": [
+            "CG NL.4",
+            "CG NL.17"
+          ]
+        }
+      ],
+      "file": "STD-0014-indentation-and-brace-style.md",
+      "review_trigger": null
+    },
+    "STD-0015": {
+      "layer": "standard",
+      "group": "layout-of-the-line",
+      "enforced_by": "clang-format",
+      "document": "standard.md",
+      "statement": "The `*` and `&` bind to the type",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tooling Commitments",
+          "upstream": [
+            "CG NL.18"
+          ]
+        }
+      ],
+      "file": "STD-0015-declarator-layout.md",
+      "review_trigger": null
+    },
+    "STD-0016": {
+      "layer": "standard",
+      "group": "layout-of-the-line",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "`const` goes on the left of the type it qualifies",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "const placement",
+          "upstream": [
+            "CG NL.26"
+          ]
+        }
+      ],
+      "file": "STD-0016-const-notation.md",
+      "review_trigger": "a declaration places const inconsistently with the project notation"
+    },
+    "STD-0017": {
+      "layer": "standard",
+      "group": "layout-of-the-line",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "One statement per line, one name per declaration",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "declaration and statement layout",
+          "upstream": [
+            "CG NL.20",
+            "CG NL.21",
+            "CG ES.10"
+          ]
+        }
+      ],
+      "file": "STD-0017-one-thing-per-line.md",
+      "review_trigger": "a line contains multiple declarations or statements"
+    },
+    "STD-0018": {
+      "layer": "standard",
+      "group": "layout-of-the-line",
+      "enforced_by": "clang-format",
+      "document": "standard.md",
+      "statement": "Whitespace is whatever the formatter produces",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tooling Commitments",
+          "upstream": [
+            "CG NL.15"
+          ]
+        }
+      ],
+      "file": "STD-0018-whitespace.md",
+      "review_trigger": null
+    },
+    "STD-0019": {
+      "layer": "standard",
+      "group": "layout-of-the-line",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "Literals are written to be read",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "numeric literals",
+          "upstream": [
+            "CG NL.11"
+          ]
+        }
+      ],
+      "file": "STD-0019-literal-readability.md",
+      "review_trigger": "a numeric literal is difficult to parse or interpret at a glance"
+    },
+    "STD-0020": {
+      "layer": "standard",
+      "group": "layout-of-the-line",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "A class declares public, then protected, then private; data last within each",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "class layout",
+          "upstream": [
+            "CG NL.16"
+          ]
+        }
+      ],
+      "file": "STD-0020-member-declaration-order.md",
+      "review_trigger": "a class declares members outside the project visibility order"
+    },
+    "STD-0021": {
+      "layer": "standard",
+      "group": "layout-of-the-line",
+      "enforced_by": "clang-tidy",
+      "document": "standard.md",
+      "statement": "An empty argument list is `()`",
+      "attribution": [
+        {
+          "source": "standard-practice",
+          "locator": "function declarations",
+          "upstream": [
+            "CG NL.25"
+          ]
+        }
+      ],
+      "file": "STD-0021-empty-argument-lists.md",
+      "review_trigger": null
+    },
+    "STD-0022": {
+      "layer": "standard",
+      "group": "comments",
+      "enforced_by": "review",
+      "document": "standard.md",
+      "statement": "A comment explains intent, contract, or a necessary constraint",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Naming",
+          "upstream": [
+            "CG NL.1",
+            "CG NL.2",
+            "CG NL.3"
+          ]
+        }
+      ],
+      "file": "STD-0022-what-a-comment-carries.md",
+      "review_trigger": "a comment restates code or fails to explain non-obvious intent"
+    },
+    "STD-0023": {
+      "layer": "standard",
+      "group": "toolchain",
+      "enforced_by": "build",
+      "document": "project-setup.md",
+      "statement": "The language standard is declared once, in the top-level build configuration",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tooling Commitments",
+          "upstream": [
+            "CG P.2"
+          ]
+        }
+      ],
+      "file": "STD-0023-language-standard-declaration.md",
+      "review_trigger": null
+    },
+    "STD-0024": {
+      "layer": "standard",
+      "group": "toolchain",
+      "enforced_by": "build",
+      "document": "project-setup.md",
+      "statement": "Warnings are `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror`",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tooling Commitments",
+          "upstream": []
+        }
+      ],
+      "file": "STD-0024-warning-set.md",
+      "review_trigger": null
+    },
+    "STD-0025": {
+      "layer": "standard",
+      "group": "toolchain",
+      "enforced_by": "build",
+      "document": "project-setup.md",
+      "statement": "UBSan and ASan run in at least one configuration; TSan once concurrency exists",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tooling Commitments",
+          "upstream": [
+            "CG CP.9"
+          ]
+        }
+      ],
+      "file": "STD-0025-sanitizer-configuration.md",
+      "review_trigger": null
+    },
+    "STD-0026": {
+      "layer": "standard",
+      "group": "toolchain",
+      "enforced_by": "build",
+      "document": "project-setup.md",
+      "statement": "clang-tidy runs `bugprone-*`, `cert-*`, `cppcoreguidelines-*`, `performance-*`, `readability-*`",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tooling Commitments",
+          "upstream": [
+            "CG P.12"
+          ]
+        }
+      ],
+      "file": "STD-0026-static-analysis-check-families.md",
+      "review_trigger": null
+    },
+    "STD-0027": {
+      "layer": "standard",
+      "group": "toolchain",
+      "enforced_by": "build",
+      "document": "project-setup.md",
+      "statement": "clang-format runs on every project-owned C++ file, Google baseline, indent 4, column limit 100",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tooling Commitments",
+          "upstream": []
+        }
+      ],
+      "file": "STD-0027-formatter-configuration.md",
+      "review_trigger": null
+    },
+    "STD-0028": {
+      "layer": "standard",
+      "group": "toolchain",
+      "enforced_by": "build",
+      "document": "project-setup.md",
+      "statement": "CMake by default",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Tooling Commitments",
+          "upstream": []
+        }
+      ],
+      "file": "STD-0028-build-system.md",
+      "review_trigger": null
+    },
+    "STD-0029": {
+      "layer": "standard",
+      "group": "toolchain",
+      "enforced_by": "build",
+      "document": "project-setup.md",
+      "statement": "The test framework is Catch2, declared in the build",
+      "attribution": [
+        {
+          "source": "cpp-convention/conventions.md",
+          "locator": "Testing",
+          "upstream": []
+        }
+      ],
+      "file": "STD-0029-test-framework.md",
+      "review_trigger": null
+    }
+  }
+}
