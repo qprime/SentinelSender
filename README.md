@@ -111,7 +111,6 @@ SentinelSender uses the GRBL 1.1 protocol as its baseline and discovers availabl
 |---|---|---|
 | Sienci AltMill | SLB-EXT | grblHAL |
 | Genmitsu 4040-Pro | Stock 8-bit | GRBL 1.1 |
-| Genmitsu 4040-Pro MAX | 32-bit | GRBL 1.1 |
 
 Machine profiles define connection details, working limits, and controller-specific operating behavior.
 
