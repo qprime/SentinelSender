@@ -38,7 +38,7 @@ One asynchronous session owns controller reads and writes. Its decoder routes
 acknowledgments, status, alarms, and connection events. Storage and UPS queries
 run outside the controller I/O executor with bounded work and deadlines.
 The CLI and passive displays consume stable results and events. The first C++
-release uses USB serial. TCP can be added when a networked controller needs it.
+release uses USB serial. The [controller connection design](contracts/architecture.md#controller-connection) keeps device I/O behind an asynchronous byte stream so a later TCP connection to the AltMill can use the same session logic.
 
 Sender publishes run context for Sensor's data association. Sensor owns sensor
 adapters, acquisition, and forwarding.

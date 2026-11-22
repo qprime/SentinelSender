@@ -1,12 +1,12 @@
 # C++ architecture proposal
 
-Review draft for [#15](https://github.com/qprime/SentinelSender/issues/15). This defines units by responsibility and public interface. The proposed boundaries are ready for owner review before CMake scaffolding. Detailed behavior and acceptance cases are in the [execution contracts](execution.md).
+Architecture for [#15](https://github.com/qprime/SentinelSender/issues/15). The owner approved the unit breakdown. Detailed behavior and acceptance cases are in the [execution contracts](execution.md).
 
 ## Units and dependencies
 
 | Unit | Responsibility | Public interface | Direct inputs and dependencies |
 | --- | --- | --- | --- |
-| Controller session | Own the USB serial connection, parse controller replies, pair line responses, and control connection epochs and realtime priority. | Open/close, discover capabilities, submit a line or realtime control, request an observation, and emit controller events. | Serial transport and dialect rules. |
+| Controller session | Own one controller connection, parse replies, pair line responses, and manage connection epochs and realtime priority. | Open/close, discover capabilities, submit a line or realtime control, request an observation, and emit controller events. | An asynchronous byte stream and controller dialect rules. |
 | Machine configuration | Load and validate Sender settings, machine profile, limits, motion prerequisites, and power and recovery settings. | Load a validated settings snapshot with field-level errors. | TOML and platform-provided paths. |
 | Program | Stage and identify program bytes, preserve physical line numbers, and analyze modal state and supported motion. | Open a staged program, look up the next sendable line, and reconstruct context or path geometry at a boundary. | Files, SHA-256, and the defined G-code subset. |
 | Job engine | Track a run, sent and accepted lines, completed boundaries, and terminal outcomes. | Start a staged program, consume events and operator intents, and produce a run snapshot and requested actions. | Program, validated settings, and typed controller observations. |
@@ -18,17 +18,24 @@ Review draft for [#15](https://github.com/qprime/SentinelSender/issues/15). This
 
 Shared record types carry run IDs, operation IDs, controller epochs, positions, progress, and results between units. The service is the composition root. Program, job, power policy, and recovery logic work on explicit inputs so their decisions can be tested without a controller or UPS.
 
+## Controller connection
+
+The controller session takes an asynchronous byte stream with open, read, write, cancel, and close operations. The USB implementation owns the device path, baud rate, and serial settings. A later TCP implementation can own the network endpoint for a Raspberry Pi connected to the AltMill by Ethernet. Machine configuration selects one endpoint per session. [Sienci controller manual](https://resources.sienci.com/view/slb-manual/)
+
+The session owns protocol framing across arbitrary read boundaries, dialect detection, pending lines, realtime ordering, and controller observations. A dropped link ends the epoch and is handled as uncertain execution for unresolved motion. A new connection requires fresh controller evidence before motion. The service and clients use the same session interface for either transport.
+
+[#17](https://github.com/qprime/SentinelSender/issues/17) delivers the USB implementation first. Its frame and session tests use a controllable byte stream, including split reads and disconnection. Add and validate the TCP implementation when the AltMill is available.
+
 ## Ownership and concurrency
 
-- The service serializes machine decisions. The controller session is the sole serial reader and writer. Clients, power handling, and recovery all go through those two owners.
+- The service serializes machine decisions. The controller session is the only unit that reads from and writes to the controller. Clients, power handling, and recovery all go through those two owners.
 - The job engine proposes stream actions. The power policy and recovery planner propose bounded steps. The service rechecks the relevant state before dispatch, and the session enforces protocol order and byte limits.
-- Completion and checkpoint decisions use observations from the current controller epoch. Journal writes and NUT polling run outside the serial I/O path with bounded queues or deadlines. An interrupted durable write or timed-out NUT query must leave the controller responsive.
+- Completion and checkpoint decisions use observations from the current controller epoch. Journal writes and NUT polling run outside the controller I/O path with bounded queues or deadlines. An interrupted durable write or timed-out NUT query must leave the controller responsive.
 - Sentinel Live uses the same capability and command interface as the CLI. Sentinel Sensor consumes stable run IDs and events. CNC Platform reads durable records. Client or display lag stays outside the motion path.
 
 ## Decisions for review
 
-1. Confirm these unit boundaries and the service as the sole machine-command arbiter. The first version uses local IPC and USB serial.
-2. Confirm the proposed first recovery scope in the [execution contracts](execution.md#recovery-rewind-and-soft-resume), including a strict file-identity check and a deliberately bounded G-code subset.
-3. Confirm whether CNC Platform can switch its reader with Sender. The draft keeps the documented file interface and allows a compatibility projection only if the existing reader needs one. Prior Python-run journals remain historical records.
+1. Confirm the proposed first recovery scope in the [execution contracts](execution.md#recovery-rewind-and-soft-resume), including a strict file-identity check and a deliberately bounded G-code subset.
+2. Confirm whether CNC Platform can switch its reader with Sender. The draft keeps the documented file interface and allows a compatibility projection only if the existing reader needs one. Prior Python-run journals remain historical records.
 
 After owner review, [#23](https://github.com/qprime/SentinelSender/issues/23) uses the approved boundaries as policy context. [#16](https://github.com/qprime/SentinelSender/issues/16) then scaffolds the agreed units. Each component issue begins by agreeing on its implementation scope with the owner.

@@ -8,7 +8,7 @@ Keep four independent state dimensions. Publish the controller's raw status alon
 
 | Dimension | Values and rules |
 | --- | --- |
-| Connection | Disconnected, probing, ready, or faulted. Ready means that the current USB session has established the dialect, capabilities, and fresh observations. Every reset, disconnect, or new connection ends the previous epoch. |
+| Connection | Disconnected, probing, ready, or faulted. Ready means that the current controller session has established the dialect, capabilities, and fresh observations. Every reset, disconnect, or new connection ends the previous epoch. |
 | Controller | Unknown, idle, running, holding, held, jogging, homing, door, alarm, or another dialect-specific state. A requested hold becomes confirmed only on fresh evidence of a completed hold, such as GRBL Hold:0. Hold:1 is deceleration. |
 | Job | None, running, confirming completion, hold requested, held, stopping, recovering, or terminal. Terminal outcomes distinguish completed, stopped, aborted, interrupted, failed, and execution uncertain. Operation results report whether the requested transition was verified. |
 | Position confidence | Unknown, observed, or verified for the current setup. A reported position is an observation. Motion that relies on a known reference requires verification in the current epoch with the applicable homing, drive-power, and work-reference evidence. |
