@@ -1,4 +1,4 @@
-add_library(sentinel_core STATIC program.cpp)
+add_library(sentinel_core STATIC program.cpp commands.cpp)
 target_include_directories(sentinel_core PUBLIC "${PROJECT_SOURCE_DIR}/include")
 sentinel_configure_target(sentinel_core)
 

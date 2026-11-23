@@ -13,3 +13,13 @@ sentinel_configure_target(sentinel_controller_probe)
 
 add_test(NAME cli_help COMMAND sentinel-sender --help)
 add_test(NAME cli_version COMMAND sentinel-sender --version)
+
+add_executable(sentinel_process_tests service_process_test.cpp)
+target_compile_definitions(sentinel_process_tests PRIVATE
+    SENTINEL_TEST_SERVICE="$<TARGET_FILE:sentinel-service>"
+    SENTINEL_TEST_CLI="$<TARGET_FILE:sentinel-sender>")
+target_link_libraries(sentinel_process_tests PRIVATE sentinel_io Catch2::Catch2WithMain
+    nlohmann_json::nlohmann_json)
+add_dependencies(sentinel_process_tests sentinel-service sentinel-sender)
+sentinel_configure_target(sentinel_process_tests)
+catch_discover_tests(sentinel_process_tests)

@@ -1,7 +1,7 @@
 add_library(sentinel_cli STATIC cli.cpp)
 target_include_directories(sentinel_cli PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(sentinel_cli PRIVATE SENTINEL_VERSION="${PROJECT_VERSION}")
-target_link_libraries(sentinel_cli PRIVATE CLI11::CLI11)
+target_link_libraries(sentinel_cli PRIVATE CLI11::CLI11 sentinel_io nlohmann_json::nlohmann_json)
 sentinel_configure_target(sentinel_cli)
 
 add_executable(sentinel-sender main.cpp)

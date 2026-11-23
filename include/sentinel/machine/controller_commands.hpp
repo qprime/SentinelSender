@@ -1,0 +1,38 @@
+#ifndef SENTINEL_MACHINE_CONTROLLER_COMMANDS_HPP
+#define SENTINEL_MACHINE_CONTROLLER_COMMANDS_HPP
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+
+#include "sentinel/core/program.hpp"
+#include "sentinel/machine/controller_protocol.hpp"
+
+namespace sentinel::machine {
+
+enum class Axis : std::uint8_t { x, y, z, all };
+
+struct Home {};
+struct Unlock {};
+struct Jog {
+    Axis axis = Axis::x;
+    double distance_mm = 0;
+    double feed_mm_per_min = 0;
+};
+struct WorkZero {
+    Axis axis = Axis::all;
+};
+struct ReadModes {};
+struct ReadSettings {};
+using ControllerCommand = std::variant<Home, Unlock, Jog, WorkZero, ReadModes, ReadSettings>;
+
+[[nodiscard]] std::optional<std::string> encode_command(const ControllerCommand& command);
+[[nodiscard]] bool controller_allows(const ControllerCommand& command, ControllerState state);
+[[nodiscard]] core::ModalState parse_modes(std::string_view words);
+[[nodiscard]] double axis_position(const core::Coordinates& point, Axis axis);
+
+}  // namespace sentinel::machine
+
+#endif  // SENTINEL_MACHINE_CONTROLLER_COMMANDS_HPP

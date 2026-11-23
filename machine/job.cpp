@@ -20,11 +20,11 @@ bool is_link_loss(SessionState state) {
 }
 
 std::optional<core::Coordinates> normalize(const std::optional<ReportedPosition>& raw,
-                                           core::Units units) {
-    if (!raw) {
+                                           const std::optional<core::Units>& units) {
+    if (!raw || !units) {
         return std::nullopt;
     }
-    return core::normalize_coordinates({raw->x, raw->y, raw->z, raw->a}, units);
+    return core::normalize_coordinates({raw->x, raw->y, raw->z, raw->a}, *units);
 }
 
 }  // namespace
@@ -33,8 +33,8 @@ Job::Job(core::Program program, std::chrono::seconds interval, ActionHandler act
     : program_(std::move(program)), interval_(interval), actions_(std::move(actions)) {}
 
 bool Job::start(const JobStart& evidence, Clock::time_point now) {
-    if (started_ || program_.lines.empty() || !evidence.session_ready || !evidence.drive_ready ||
-        !evidence.setup_verified || evidence.dialect != ControllerDialect::grbl_1_1 ||
+    if (started_ || program_.lines.empty() || !evidence.session_ready ||
+        !evidence.operator_requested || evidence.dialect != ControllerDialect::grbl_1_1 ||
         evidence.idle.report.state != ControllerState::idle || evidence.idle.epoch == 0 ||
         evidence.idle.observed_at > now || now - evidence.idle.observed_at > kMaximumStartAge) {
         return false;
@@ -321,8 +321,8 @@ void Job::hold(Clock::time_point now) {
     }
 }
 
-void Job::resume(bool drive_ready, Clock::time_point now) {
-    if (snapshot_.state == JobState::held && drive_ready && setup_verified_ && !saving_) {
+void Job::resume(Clock::time_point now) {
+    if (snapshot_.state == JobState::held && !saving_) {
         snapshot_.state = JobState::resuming;
         operation_due_ = now + kControlDeadline;
         actions_(RealtimeCommand::resume);

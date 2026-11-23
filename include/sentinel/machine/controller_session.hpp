@@ -12,6 +12,7 @@
 #include <boost/asio/any_io_executor.hpp>
 
 #include "sentinel/machine/byte_stream.hpp"
+#include "sentinel/machine/controller_commands.hpp"
 #include "sentinel/machine/controller_protocol.hpp"
 
 namespace sentinel::machine {
@@ -31,7 +32,7 @@ enum class SessionReason : std::uint8_t {
     control_unavailable
 };
 
-enum class RealtimeCommand : std::uint8_t { hold, resume, reset };
+enum class RealtimeCommand : std::uint8_t { hold, resume, reset, jog_cancel };
 enum class PositionEvidence : std::uint8_t { unknown, reported };
 enum class LineResult : std::uint8_t {
     queued,
@@ -86,13 +87,25 @@ struct StatusObservation {
 
 struct LineEvent {
     std::uint64_t epoch = 0;
-    LineId line;
-    LineResult result;
+    LineId line{0};
+    LineResult result = LineResult::unavailable;
     std::optional<unsigned> controller_error;
 };
 
-using SessionEvent = std::variant<SessionChange, SessionNotice, CapabilityObservation,
-                                  StatusObservation, LineEvent, Alarm, Startup, ControllerMessage>;
+struct ModesObservation {
+    LineId line{0};
+    core::ModalState modes;
+};
+
+struct SettingsObservation {
+    LineId line{0};
+    std::optional<core::Units> report_units;
+    std::optional<bool> homing_enabled;
+};
+
+using SessionEvent =
+    std::variant<SessionChange, SessionNotice, CapabilityObservation, StatusObservation, LineEvent,
+                 Alarm, Startup, ControllerMessage, ModesObservation, SettingsObservation>;
 
 struct SessionOptions {
     static constexpr std::chrono::seconds kDefaultReplyTimeout{10};
@@ -121,7 +134,9 @@ class ControllerSession {
     // Commands and observed events run on the session's serialized executor.
     void open();
     void close();
+    void release_idle_gate();
     void submit_line(LineId line_id, std::string line);
+    void submit_command(LineId line_id, ControllerCommand command);
     void request_status(StatusRequestId request);
     void send_realtime(RealtimeCommand command);
 

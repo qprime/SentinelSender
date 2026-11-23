@@ -17,9 +17,10 @@ using ErrorCode = boost::system::error_code;
 
 constexpr std::size_t kMaximumWindow = 65535;
 constexpr std::size_t kControlQueueLimit = 8;
+constexpr auto kHomeReplyTimeout = std::chrono::milliseconds{90000};
 
 enum class Probe : std::uint8_t { initial_status, identity, ready_status, complete };
-enum class WriteKind : std::uint8_t { status, hold, resume, reset, identity, program };
+enum class WriteKind : std::uint8_t { status, hold, resume, reset, identity, program, jog_cancel };
 
 struct ControlWrite {
     WriteKind kind;
@@ -31,6 +32,7 @@ struct PendingLine {
     std::string bytes;
     std::optional<Clock::time_point> deadline;
     bool uncertain = false;
+    std::optional<ControllerCommand> command;
 };
 
 struct Deadline {
@@ -68,6 +70,8 @@ char realtime_byte(WriteKind kind) {
             return '~';
         case WriteKind::reset:
             return '\x18';
+        case WriteKind::jog_cancel:
+            return '\x85';
         case WriteKind::identity:
         case WriteKind::program:
             return '\0';
@@ -107,6 +111,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         probe_ = Probe::initial_status;
         status_reliable_ = true;
         ever_observed_status_ = false;
+        alarm_clear_acknowledged_ = false;
         paused_ = false;
         controller_state_ = ControllerState::unknown;
         change(SessionState::probing);
@@ -128,8 +133,16 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         }
     }
 
+    void release_idle_gate() {
+        if (state_ == SessionState::ready && controller_state_ == ControllerState::idle &&
+            pending_.empty()) {
+            paused_ = false;
+        }
+    }
+
     void submit_line(LineId line_id, const std::string& line) {
-        if (state_ != SessionState::ready || paused_ || !is_program_state(controller_state_)) {
+        if (state_ != SessionState::ready || paused_ || command_pending() ||
+            !is_program_state(controller_state_)) {
             publish_line(line_id, LineResult::unavailable);
             return;
         }
@@ -139,6 +152,28 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             publish_line(line_id, LineResult::invalid);
             return;
         }
+        enqueue(line_id, line, std::nullopt);
+    }
+
+    void submit_command(LineId line_id, ControllerCommand command) {
+        if (probe_ != Probe::complete || reset_pending_ || !pending_.empty() ||
+            (state_ != SessionState::ready && !alarm_suspended_) ||
+            !controller_allows(command, controller_state_)) {
+            publish_line(line_id, LineResult::unavailable);
+            return;
+        }
+        if (const auto bytes = encode_command(command);
+            bytes && bytes->size() <= options_.max_line_bytes) {
+            modes_.reset();
+            settings_ = SettingsObservation{line_id, std::nullopt, std::nullopt};
+            enqueue(line_id, *bytes, command);
+        } else {
+            publish_line(line_id, LineResult::invalid);
+        }
+    }
+
+    void enqueue(LineId line_id, const std::string& line,
+                 std::optional<ControllerCommand> command) {
         const auto bytes = line.size() + 1;
         if (window_ && bytes > *window_) {
             publish_line(line_id, LineResult::invalid);
@@ -148,7 +183,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             publish_line(line_id, LineResult::backpressure);
             return;
         }
-        pending_.push_back(PendingLine{line_id, line + '\n', std::nullopt});
+        pending_.push_back(PendingLine{line_id, line + '\n', std::nullopt, false, command});
         reserved_ += bytes;
         publish_line(line_id, LineResult::queued);
         pump();
@@ -164,12 +199,16 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     }
 
     void send_realtime(RealtimeCommand command) {
-        if (!opened_ || reset_pending_ || probe_ != Probe::complete ||
+        const bool known_reset_target = command == RealtimeCommand::reset && ever_observed_status_;
+        if (!opened_ || reset_pending_ || (probe_ != Probe::complete && !known_reset_target) ||
             (command == RealtimeCommand::resume && state_ != SessionState::ready)) {
             notice(SessionReason::control_unavailable);
             return;
         }
         switch (command) {
+            case RealtimeCommand::jog_cancel:
+                cancel_jog();
+                break;
             case RealtimeCommand::hold:
                 paused_ = true;
                 std::erase_if(controls_, [](const ControlWrite& item) {
@@ -192,6 +231,23 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     }
 
  private:
+    void cancel_jog() {
+        // Cancel an admitted jog even if it is still waiting for the serial writer.
+        if (!pending_.empty()) {
+            const auto& head = pending_.front();
+            if (!head.deadline && head.command && std::holds_alternative<Jog>(*head.command)) {
+                reserved_ -= head.bytes.size();
+                publish_line(head.line_id, LineResult::cancelled);
+                pending_.pop_front();
+            }
+        }
+        queue_control({WriteKind::jog_cancel, std::nullopt});
+    }
+
+    bool command_pending() const {
+        return !pending_.empty() && pending_.front().command.has_value();
+    }
+
     bool active() const {
         return state_ == SessionState::probing || state_ == SessionState::ready ||
                state_ == SessionState::suspended;
@@ -245,12 +301,16 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         identifying_ = false;
         status_pending_ = false;
         reset_pending_ = false;
+        alarm_suspended_ = false;
         change(state, reason, error);
     }
 
     void suspend(SessionReason reason) {
         if (state_ == SessionState::ready) {
+            alarm_suspended_ = reason == SessionReason::controller_alarm && pending_.empty();
             change(SessionState::suspended, reason);
+        } else if (reason != SessionReason::controller_alarm) {
+            alarm_suspended_ = false;
         }
         for (const auto& line : pending_) {
             if (!line.deadline) {
@@ -310,7 +370,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             notice(SessionReason::control_unavailable, item.request);
             return;
         }
-        if (item.kind == WriteKind::hold || item.kind == WriteKind::reset) {
+        if (item.kind == WriteKind::hold || item.kind == WriteKind::reset ||
+            item.kind == WriteKind::jog_cancel) {
             controls_.push_front(item);
         } else {
             controls_.push_back(item);
@@ -342,21 +403,43 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             write(WriteKind::identity, "$I\n");
             return;
         }
-        if (state_ != SessionState::ready || paused_ || !is_program_state(controller_state_)) {
-            return;
-        }
         const auto next =
             std::ranges::find_if(pending_, [](const PendingLine& line) { return !line.deadline; });
         if (next == pending_.end()) {
             return;
         }
-        const auto deadline = Clock::now() + options_.reply_timeout;
+        if (!can_write(*next)) {
+            reject_stale_command(next);
+            return;
+        }
+        const auto command = next->command;
+        const auto timeout = command && std::holds_alternative<Home>(*command)
+                                 ? kHomeReplyTimeout
+                                 : options_.reply_timeout;
+        const auto deadline = Clock::now() + timeout;
         next->deadline = deadline;
         if (next == pending_.begin()) {
             arm_reply_timeout(deadline);
         }
         writing_line_ = next->line_id;
         write(WriteKind::program, next->bytes);
+    }
+
+    void reject_stale_command(const std::deque<PendingLine>::iterator& next) {
+        if (next->command) {
+            const auto line_id = next->line_id;
+            reserved_ -= next->bytes.size();
+            pending_.erase(next);
+            publish_line(line_id, LineResult::unavailable);
+        }
+    }
+
+    bool can_write(const PendingLine& line) const {
+        if (line.command) {
+            return (state_ == SessionState::ready || alarm_suspended_) &&
+                   controller_allows(*line.command, controller_state_);
+        }
+        return state_ == SessionState::ready && !paused_ && is_program_state(controller_state_);
     }
 
     void write(WriteKind kind, std::string bytes) {
@@ -412,8 +495,13 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             publish_line(line.line_id,
                          line.uncertain ? LineResult::late_rejected : LineResult::rejected,
                          acknowledgment.error);
-            suspend(SessionReason::program_error);
+            if (!line.command) {
+                suspend(SessionReason::program_error);
+            }
         } else {
+            if (line.command && !line.uncertain) {
+                publish_command_readback(line.line_id, *line.command);
+            }
             publish_line(line.line_id,
                          line.uncertain ? LineResult::late_acknowledged : LineResult::acknowledged);
         }
@@ -421,6 +509,17 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             if (const auto deadline = pending_.front().deadline) {
                 arm_reply_timeout(*deadline);
             }
+        }
+    }
+
+    void publish_command_readback(LineId line_id, const ControllerCommand& command) {
+        if (std::holds_alternative<ReadModes>(command) && modes_) {
+            events_(ModesObservation{line_id, *modes_});
+        } else if (std::holds_alternative<ReadSettings>(command)) {
+            events_(settings_);
+        } else if (std::holds_alternative<Home>(command) ||
+                   std::holds_alternative<Unlock>(command)) {
+            alarm_clear_acknowledged_ = true;
         }
     }
 
@@ -474,6 +573,14 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
                 change(SessionState::ready);
             }
         }
+        if (alarm_clear_acknowledged_ && requested && state == ControllerState::idle) {
+            alarm_clear_acknowledged_ = false;
+            if (alarm_suspended_) {
+                alarm_suspended_ = false;
+                paused_ = false;
+                change(SessionState::ready);
+            }
+        }
         if (state_ == SessionState::ready && state == ControllerState::alarm) {
             suspend(SessionReason::controller_alarm);
         }
@@ -495,10 +602,31 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     void handle(const BuildInfo& info) {
         if (identifying_) {
             update_capabilities(capabilities_, info);
+        } else if (awaiting_command<ReadModes>() && info.key == "GC") {
+            modes_ = parse_modes(info.value);
         }
     }
 
-    void handle(ControllerMessage& message) { events_(std::move(message)); }
+    template <typename Command>
+    bool awaiting_command() const {
+        if (pending_.empty()) {
+            return false;
+        }
+        const auto& line = pending_.front();
+        return line.command && line.deadline && std::holds_alternative<Command>(*line.command);
+    }
+
+    void handle(ControllerMessage& message) {
+        if (awaiting_command<ReadSettings>()) {
+            if (message.text == "$13=0" || message.text == "$13=1") {
+                settings_.report_units =
+                    message.text.ends_with('1') ? core::Units::inch : core::Units::mm;
+            } else if (message.text == "$22=0" || message.text == "$22=1") {
+                settings_.homing_enabled = message.text.ends_with('1');
+            }
+        }
+        events_(std::move(message));
+    }
 
     void arm_transport_timeout() {
         arm_deadline(
@@ -569,6 +697,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     std::optional<std::size_t> window_;
     std::optional<LineId> writing_line_;
     std::optional<StatusRequestId> status_request_;
+    std::optional<core::ModalState> modes_;
+    SettingsObservation settings_{LineId{0}, std::nullopt, std::nullopt};
     std::size_t reserved_ = 0;
     std::uint64_t epoch_ = 0;
     std::uint64_t sequence_ = 0;
@@ -581,6 +711,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     bool identifying_ = false;
     bool status_pending_ = false;
     bool reset_pending_ = false;
+    bool alarm_suspended_ = false;
+    bool alarm_clear_acknowledged_ = false;
     bool status_reliable_ = true;
     bool ever_observed_status_ = false;
 };
@@ -600,9 +732,17 @@ void ControllerSession::close() {
     state_->post([](State& state) { state.close(); });
 }
 
+void ControllerSession::release_idle_gate() {
+    state_->post([](State& state) { state.release_idle_gate(); });
+}
+
 void ControllerSession::submit_line(LineId line_id, std::string line) {
     state_->post(
         [line_id, line = std::move(line)](State& state) { state.submit_line(line_id, line); });
+}
+
+void ControllerSession::submit_command(LineId line_id, ControllerCommand command) {
+    state_->post([line_id, command](State& state) { state.submit_command(line_id, command); });
 }
 
 void ControllerSession::request_status(StatusRequestId request) {

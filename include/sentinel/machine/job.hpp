@@ -15,11 +15,11 @@ namespace sentinel::machine {
 struct JobStart {
     StatusObservation idle;
     ControllerDialect dialect = ControllerDialect::unknown;
-    core::Units report_units = core::Units::mm;
+    std::optional<core::Units> report_units;
     core::ModalState modes;
     StatusRequestId first_request{0};
     bool session_ready = false;
-    bool drive_ready = false;
+    bool operator_requested = false;
     bool setup_verified = false;
 };
 
@@ -46,7 +46,7 @@ class Job {
     void on_controller(const SessionEvent& event, Clock::time_point now);
     void on_saved(const std::optional<core::Failure>& failure, Clock::time_point now);
     void hold(Clock::time_point now);
-    void resume(bool drive_ready, Clock::time_point now);
+    void resume(Clock::time_point now);
     void stop(Clock::time_point now);
     void abort();
 
@@ -89,7 +89,7 @@ class Job {
     std::uint64_t next_request_ = 0;
     std::uint64_t last_sequence_ = 0;
     std::size_t queued_ = 0;
-    core::Units report_units_ = core::Units::mm;
+    std::optional<core::Units> report_units_;
     core::JobState observation_for_ = core::JobState::running;
     bool started_ = false;
     bool setup_verified_ = false;
