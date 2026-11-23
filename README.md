@@ -1,8 +1,8 @@
 # SentinelSender
 
-SentinelSender is a headless CNC control and monitoring service with a command-line interface. Run it on a Raspberry Pi connected to the machine to jog, home, set work zero, run G-code, and monitor the controller and job from a terminal.
+SentinelSender runs G-code on a CNC machine and gives other software a way to control and monitor it. Start a job from a terminal or a script, and a separate client can follow the same run, read controller state, and see alarms.
 
-The goal is a reliable command-line alternative to a desktop CNC sender and a foundation for other interfaces. SSH into the Pi to use the CLI from another computer. A script can generate a G-code file on demand and submit it with `sentinel-sender run`. A custom dashboard, voice interface, or AI tool can build on the same commands and status data. For example, a voice client could translate “jog X by two millimeters” into `sentinel-sender jog x 2`.
+The service runs on a Raspberry Pi connected to the controller. It owns the controller connection and exposes a local JSON API. The included `sentinel-sender` CLI uses that API for everyday machine operations such as homing, jogging, setting work zero, and running jobs.
 
 ## What you can do
 
