@@ -29,7 +29,13 @@ If Apple Clang reports a missing standard header such as `cstddef` and the selec
 cmake --preset dev "-DCMAKE_CXX_FLAGS=-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
 ```
 
-Run the binaries from the build tree using the [configuration example](contracts/journal.md#configuration) and [command guide](contracts/commands.md). Service installation, startup configuration, rollback, and supervised Pi acceptance are tracked in [#22](https://github.com/qprime/SentinelSender/issues/22).
+Run the binaries from the build tree using the [configuration example](contracts/journal.md#configuration) and [command guide](contracts/commands.md). Use the [release workflow](workflows/release.md) for target installation and acceptance.
+
+## Verify a change
+
+1. Run the relevant checks locally before pushing. For C++ changes, use the presets above to exercise affected behavior and check the formatting, static analysis, and generated policy that apply to the change.
+2. Push the reviewed and locally verified change to `main`. In GitHub Actions, find the run for the exact landed commit SHA and check the ARM64 development, sanitizer, and policy and lint jobs.
+3. Diagnose failures and verify the revision that contains the fixes. Record the tests run and share the passing CI link in the [issue closeout](workflows/review.md#close-the-ticket).
 
 ## Dependency cache
 
@@ -45,6 +51,6 @@ Use `-DFETCHCONTENT_FULLY_DISCONNECTED=OFF` after changing dependency pins, or c
 
 ## Test layout
 
-Place a Catch2 unit test beside the implementation it exercises as `<unit>_test.cpp`. Exercise calculations, input boundaries, and state transitions directly. Integration tests live under `tests/` and use CTest discovery. Store recorded controller replies under `tests/fixtures/controller/` and use `TemporaryDirectory` for isolated filesystem tests.
+Place a Catch2 unit test beside the implementation it exercises as `<unit>_test.cpp`. Exercise calculations, input boundaries, and state transitions directly. Compare calculations against independently derived values. Use recorded controller replies and injected failures where needed to verify ordering and persistence. Integration tests live under `tests/` and use CTest discovery. Store recorded controller replies under `tests/fixtures/controller/` and use `TemporaryDirectory` for isolated filesystem tests.
 
 The suite covers GRBL framing and flow control, job state and journal faults, the service and CLI, NUT interruptions, and checkpoint recovery. Process tests use local Unix sockets and a pseudo-terminal that simulates GRBL. Power tests use a local NUT simulator. CTest requires permission to open those local endpoints and runs without a connected CNC. The separate [controller probe](contracts/controller.md#verification) opens a real serial device only when invoked explicitly.

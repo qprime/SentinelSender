@@ -3,7 +3,7 @@
 ## Authority
 
 - Follow the user's explicit requirements and architectural decisions.
-- Consult the [README](README.md) when a task depends on product scope or current support. Read the applicable [contracts](docs/contracts/) and [safety invariants](docs/invariants/) before changing behavior. See [build and test](docs/cpp-build.md) for local commands.
+- Consult the [README](README.md) when a task depends on product scope or current support. Read the applicable [contracts](docs/contracts/) and [safety invariants](docs/invariants/) before changing behavior.
 - Report conflicting requirements or unsafe assumptions before proceeding.
 
 ## C++ policy
@@ -15,14 +15,21 @@
 ## Implementation
 
 - Make only changes required by the task.
-- Use `docs/cpp-migration.md` and issue #22 for Pi validation and deployment status. Review unit responsibilities, public interfaces, and dependencies with the project owner before scaffolding. Agree on each component’s scope with the owner before implementing it.
 - When a change alters operator-visible behavior, a wire or journal format, a configuration setting, or a safety guarantee, update its owning contract or invariant in the same commit. Check the changed claims against the implementation and relevant tests, and verify any updated examples and links.
 - Use the [architecture map](docs/contracts/architecture.md) to find the implementation. If a change moves responsibility, changes a handoff, or renames a linked entry point, update the map in the same commit.
 - Do not execute physical machine motion or recovery tests without operator authorization.
 
-## Workflow
+## Development workflows
+
+- [Specify a change](docs/workflows/specify.md)
+- [Implement a change](docs/workflows/implement.md)
+- [Review and close a code ticket](docs/workflows/review.md)
+- [Build and verify](docs/cpp-build.md#verify-a-change)
+- [Diagnose and measure](docs/workflows/diagnose-and-measure.md) when needed
+- [Release and deploy](docs/workflows/release.md)
+
+## Repository workflow
 
 - Work directly on `main`. Do not create branches, worktrees, or pull requests unless requested.
 - Treat a direct change request as authorization for that change. Seek approval for changes outside its scope.
-- Run relevant checks and report results and limitations.
 - Commit and push completed, verified changes to `main`.

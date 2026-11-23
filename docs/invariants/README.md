@@ -1,6 +1,6 @@
 # Invariants — SentinelSender
 
-These rules govern the behavior of the C++ implementation. Use the [architecture map](../contracts/architecture.md) to find code and related contracts, and the [verification guide](../cpp-migration.md#verification-and-deployment) for test coverage and deployment checks. The design review was completed in [#15](https://github.com/qprime/SentinelSender/issues/15).
+These rules govern the behavior of the C++ implementation. Use the [architecture map](../contracts/architecture.md) to find code and related contracts, and the [test layout](../cpp-build.md#test-layout) for test coverage. The design review was completed in [#15](https://github.com/qprime/SentinelSender/issues/15).
 
 Each invariant has a unique ID: `PREFIX-N`. The prefix identifies the subsystem. The number is sequential and permanent — never reuse a retired ID.
 

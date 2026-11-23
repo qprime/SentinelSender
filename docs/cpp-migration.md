@@ -85,19 +85,8 @@ The audit identified the following behavior for the C++ contracts and tests:
 
 ## Verification and deployment
 
-[CTest presets](cpp-build.md) cover calculation, simulated controller, service, and persistence cases. The development and sanitizer suites run on hosted Linux ARM64. Use three kinds of evidence.
-
-- **Calculations and boundaries.** Check unit conversion, coordinate offsets,
-  travel and clearance checks, buffer byte counts, checkpoint and replay line selection,
-  and soft-resume block distance against independently calculated values. Include
-  inputs on both sides of limits and incomplete or invalid inputs.
-- **Controller replies and files.** Feed recorded replies and explicit event
-  sequences directly into the parser and job state logic. Cover fragmented
-  replies, delayed acknowledgments, a later Idle report, alarms, and disconnects.
-  Use temporary directories and known JSON fixtures for checkpoint publication,
-  restart scanning, file identity, and existing journal consumers.
-- **Real hardware.** Verify USB serial, firmware behavior, physical travel and
-  axis direction, interruption, and recovery on the Genmitsu with an operator present.
+Use [build and verify](cpp-build.md#verify-a-change) for local and hosted checks
+and the [release workflow](workflows/release.md) for target deployment evidence.
 
 The [Genmitsu lab notes](../README.md#genmitsu-lab-notes) record direct controller
 tests, including axis observations, a delayed arc acknowledgment, and an Idle

@@ -102,4 +102,4 @@ The optional NUT monitor supplies UPS readings. The power policy evaluates those
 - Journal writes and NUT polling run outside the controller I/O path. Client display and event polling also stay outside that path.
 - Run IDs tie operations and journals together. Controller epochs distinguish current evidence from observations made before a reset or disconnect.
 
-See the [system invariants](../invariants/README.md) for behavioral guarantees and [verification and deployment](../cpp-migration.md#verification-and-deployment) for test coverage and supervised Pi validation.
+See the [system invariants](../invariants/README.md) for behavioral guarantees and [build and verify](../cpp-build.md#verify-a-change) for test evidence.
