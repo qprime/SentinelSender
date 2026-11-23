@@ -27,6 +27,7 @@ constexpr auto kClient = ClientId{1};
 constexpr auto kReset = '\x18';
 constexpr std::string_view kStartup = "Grbl 1.1h ['$' for help]\r\n";
 constexpr std::string_view kFirstLine = "G1X1.000000000\n";
+constexpr std::string_view kGd32FirstLine = "G1X1.000000000F100\n";
 constexpr std::string_view kSecondLine = "G1X2.000000000\n";
 
 class SimulatedGrbl final : public machine::ByteStream {
@@ -64,6 +65,7 @@ class SimulatedGrbl final : public machine::ByteStream {
     };
 
     [[nodiscard]] const Counts& counts() const { return counts_; }
+    void use_gd32_reports() { gd32_reports_ = true; }
     void disable_homing() { homing_enabled_ = false; }
     void reconnect_with_inches() {
         report_inches_ = true;
@@ -87,7 +89,8 @@ class SimulatedGrbl final : public machine::ByteStream {
     std::string_view answer(std::string_view bytes) {
         // A small receive window leaves the second block on the host during the checkpoint.
         if (bytes == "$I\n") {
-            return "[VER:1.1h.20190825:]\r\n[OPT:V,15,23]\r\nok\r\n";
+            return gd32_reports_ ? "[VER:GD32 V2.1.20220827:]\r\n[OPT:V,15,23]\r\nok\r\n"
+                                 : "[VER:1.1h.20190825:]\r\n[OPT:V,15,23]\r\nok\r\n";
         }
         if (bytes == "?") {
             return report_inches_ ? "<Idle|MPos:1,0,0|WCO:1,0,0>\r\n"
@@ -101,12 +104,14 @@ class SimulatedGrbl final : public machine::ByteStream {
             return homing_enabled_ ? "$13=0\r\n$22=1\r\nok\r\n" : "$13=0\r\n$22=0\r\nok\r\n";
         }
         if (bytes == "$G\n") {
-            return "[GC:G1 G54 G17 G21 G90 G94 M5 F100]\r\nok\r\n";
+            return gd32_reports_ ? "[GC:G0 G54 G17 G21 G90 G94 M5 M M9 T0 F0 S0]\r\nok\r\n"
+                                 : "[GC:G1 G54 G17 G21 G90 G94 M5 F100]\r\nok\r\n";
         }
         if (bytes == "$H\n") {
             ++counts_.homes;
         }
-        if (bytes == kFirstLine && std::exchange(delay_first_line_, false)) {
+        if ((bytes == kFirstLine || bytes == kGd32FirstLine) &&
+            std::exchange(delay_first_line_, false)) {
             first_line_waiting_ = true;
             return {};
         }
@@ -117,6 +122,7 @@ class SimulatedGrbl final : public machine::ByteStream {
     }
 
     Counts counts_;
+    bool gd32_reports_ = false;
     bool report_inches_ = false;
     bool homing_enabled_ = true;
     bool delay_first_line_ = false;
@@ -235,6 +241,27 @@ struct Fixture {
         until([this] { return state().at("report_units") == "mm"; });
     }
 };
+
+TEST_CASE("GD32 mode reports permit checkpoints only after verified home and work zero") {
+    Fixture rig{io::publish_file};
+    rig.wire->use_gd32_reports();
+    std::ofstream(rig.program) << kGd32FirstLine << kSecondLine;
+    rig.start();
+    bool verified = false;
+    SECTION("verified setup") { verified = true; }
+    SECTION("unverified setup") {}
+    if (verified) {
+        rig.establish_references();
+    }
+    rig.wire->defer_first_ack();
+    const auto run = rig.run("gd32-checkpoint");
+    rig.until([&] { return rig.wire->first_line_waiting(); });
+    rig.loop.run_for(kCheckpointInterval + kCheckpointSchedulingMargin);
+    rig.wire->feed("ok\r\n");
+    REQUIRE(rig.await_operation(run).at("outcome") == "completed");
+    const auto details = rig.checkpoint_details(run, "inspect-gd32-checkpoint");
+    CHECK(details.at("checkpoints").size() == (verified ? 1 : 0));
+}
 
 io::FilePublisher fail_terminal_metadata_once() {
     return [fail_once = true](const auto& path, std::string_view bytes) mutable -> io::WriteResult {

@@ -656,7 +656,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         if (identifying_) {
             update_capabilities(capabilities_, info);
         } else if (awaiting_command<ReadModes>() && info.key == "GC") {
-            modes_ = parse_modes(info.value);
+            modes_ = parse_modes({.words = info.value, .firmware = capabilities_.version});
         }
     }
 

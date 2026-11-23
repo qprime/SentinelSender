@@ -757,17 +757,45 @@ TEST_CASE("An explicit abort resets a silent home even after status becomes stal
     CHECK(rig.controller->homes() == 1);
 }
 
-Json queue_home_behind_status(Fixture& rig, io::LocalClient& observer) {
-    const auto sequence = request(observer, "status").at("state").at("controller").at("sequence");
+Json try_queue_home_behind_status(Fixture& rig, io::LocalClient& observer) {
+    rig.controller->release_status();
+    Json baseline = request(observer, "status");
+    const auto sequence = baseline.at("state").at("controller").at("sequence");
     eventually([&] {
-        return request(observer, "status").at("state").at("controller").at("sequence") > sequence;
+        baseline = request(observer, "status");
+        const auto& controller = baseline.at("state").at("controller");
+        return controller.at("sequence") > sequence && controller.at("fresh") == true;
     });
     const auto suppressed = rig.controller->suppressed_statuses();
     rig.controller->suppress_status();
     eventually([&] { return rig.controller->suppressed_statuses() > suppressed; });
-    const auto home = request(observer, "home", Json::object(), "queued-home");
+    const auto home = send_message(observer, {{"schema_version", core::kCommandSchema},
+                                              {"command", "home"},
+                                              {"arguments", Json::object()},
+                                              {"request_id", "queued-home"},
+                                              {"service_id", baseline.at("service_id")}});
+    REQUIRE(rig.controller->homes() == 0);
+    return home;
+}
+
+void require_home_not_submitted(const Json& home) {
+    REQUIRE(home.at("outcome") == "unavailable");
+    REQUIRE(home.at("reason") == "waiting for a fresh supported controller status");
+    REQUIRE_FALSE(home.contains("operation_id"));
+}
+
+Json queue_home_behind_status(Fixture& rig, io::LocalClient& observer) {
+    constexpr unsigned kSetupAttempts = 3;
+    Json home;
+    for (unsigned attempt = 0; attempt < kSetupAttempts; ++attempt) {
+        home = try_queue_home_behind_status(rig, observer);
+        if (home.at("outcome") == "accepted") {
+            break;
+        }
+        require_home_not_submitted(home);
+    }
     REQUIRE(home.at("outcome") == "accepted");
-    CHECK(rig.controller->homes() == 0);
+    REQUIRE_FALSE(home.at("operation_id").get<std::string>().empty());
     return home;
 }
 

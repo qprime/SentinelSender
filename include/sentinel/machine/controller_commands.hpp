@@ -48,7 +48,11 @@ using ControllerCommand =
 
 [[nodiscard]] std::optional<std::string> encode_command(const ControllerCommand& command);
 [[nodiscard]] bool controller_allows(const ControllerCommand& command, ControllerState state);
-[[nodiscard]] core::ModalState parse_modes(std::string_view words);
+struct ModalReport {
+    std::string_view words;
+    std::string_view firmware;
+};
+[[nodiscard]] core::ModalState parse_modes(ModalReport source);
 [[nodiscard]] double axis_position(const core::Coordinates& point, Axis axis);
 
 }  // namespace sentinel::machine

@@ -1,5 +1,6 @@
 #include "sentinel/machine/controller_commands.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <locale>
@@ -166,7 +167,17 @@ bool controller_allows(const ControllerCommand& command, ControllerState state) 
     return state == ControllerState::idle;
 }
 
-core::ModalState parse_modes(std::string_view words) {
+core::ModalState parse_modes(ModalReport source) {
+    std::string report{source.words};
+    if (source.firmware == "GD32 V2.1.20220827:" &&
+        std::count(report.begin(), report.end(), 'M') == 3) {
+        const auto slot = report.find(" M5 M M9 ");
+        if (slot != std::string::npos) {
+            // This observed OEM report omits the program-flow number between M5 and M9.
+            report.erase(slot + std::string_view{" M5 "}.size(), std::string_view{"M "}.size());
+        }
+    }
+    std::string_view words = report;
     core::ModalState modes;
     std::string block;
     while (!words.empty()) {

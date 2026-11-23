@@ -11,6 +11,10 @@ One controller session owns GRBL communication, framing, and flow control. The I
 - Position evidence is either observed or unknown. The session exposes coordinates in the controller's reported units. The job and service normalize positions using reporting settings and verify references with current controller evidence. A live USB connection or Idle report alone cannot establish physical readiness.
 - Permit one outstanding status request. A timed-out request makes later status observations uncorrelated for the rest of the epoch. grblHAL status is also exposed without assigning it to a specific request, since configurations can emit unsolicited reports. The caller receives the observation time, sequence, and epoch.
 
+## Modal readback
+
+The observed `GD32 V2.1.20220827:` build reports a bare `M` in the program-flow slot, for example `[GC:G0 G54 G17 G21 G90 G94 M5 M M9 T0 F0 S0]`. For that exact build, modal readback accepts the single interior `M5 M M9` shape as the OEM omitted program-flow number. It requires those to be the report's only three `M` letters, preserving explicit spindle-off evidence and rejecting additional, competing, or compound M-words. Other report words still use the normal supported-mode checks. Other firmware and other bare-word shapes remain unsupported. This compatibility rule applies only to controller readback; program input stays strict. It does not establish home, work zero, position, or a completed checkpoint boundary.
+
 ## Program lines and realtime control
 
 - Accept an ASCII program line without a terminator, subject to the session's line limit (79 bytes before LF in the service). Reserve its encoded bytes with a trailing LF. System commands and realtime bytes use separate paths. The caller can offer a line again after backpressure. A line reported uncertain must never be offered as an automatic retry.
