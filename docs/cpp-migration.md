@@ -156,10 +156,12 @@ tests, including axis observations, a delayed arc acknowledgment, and an Idle
 report with drive power off. Use these as inputs to #15, #17, #19, and #20.
 
 #22 records supervised hardware evidence for connection, machine commands, a pen
-program, hold/resume, power interruption, recovery with rewind, and soft resume.
-Deployment includes the complete C++ feature matrix, journal compatibility,
-installation, configuration migration, service startup, rollback artifacts,
-and updated agent and deployment guidance.
+program, hold/resume, recovery with rewind, and soft resume. The native Pi suite
+covers the power-event workflow with simulated NUT and GRBL. Deployment leaves
+`[power]` unset while UPS hardware selection and commissioning are deferred.
+Deployment also covers journal compatibility, installation, configuration
+migration, service startup, rollback artifacts, and updated agent and deployment
+guidance.
 
 ## References
 

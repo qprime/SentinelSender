@@ -1,9 +1,9 @@
 # UPS monitoring and power interruption
 
-The UPS HAT supplies only the Raspberry Pi. The CNC axis drives and spindle use
-their own mains power. GRBL may stay visible through the Pi's USB connection
-during an outage. A controller status report provides controller evidence and
-leaves physical power and motion unverified.
+The supported UPS configuration supplies only the Raspberry Pi. The CNC axis
+drives and spindle use their own mains power. GRBL may stay visible through the
+Pi's USB connection during an outage. A controller status report provides
+controller evidence and leaves physical power and motion unverified.
 
 ## Configuration
 
@@ -73,5 +73,7 @@ and add the `power_hold` field. They preserve earlier valid checkpoints.
 Publication failures are reported in the service and do not release the
 motion gate.
 
-A supervised CNCPI test in #22 will verify what the chosen HAT reports on
-input loss and low battery, and how long the Pi stays up to finish writes.
+[#22](https://github.com/qprime/SentinelSender/issues/22) uses simulated NUT
+and GRBL to validate the power-event workflow on the Pi. The deployment
+configuration leaves `[power]` unset. UPS hardware selection and commissioning,
+including telemetry and shutdown timing, are deferred.
