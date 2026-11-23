@@ -3,16 +3,19 @@
 ## Authority
 
 - Follow the user's explicit requirements and architectural decisions.
-- Use `README.md` for product scope and current support. Read the applicable contracts in `docs/contracts/` and safety invariants in `docs/invariants/`. Use `docs/cpp-build.md` for local build and test commands.
+- Consult the [README](README.md) when a task depends on product scope or current support. Read the applicable [contracts](docs/contracts/) and [safety invariants](docs/invariants/) before changing behavior. See [build and test](docs/cpp-build.md) for local commands.
 - Report conflicting requirements or unsafe assumptions before proceeding.
+
+## C++ policy
+
+- Before writing or editing C++, read the [POLC generation index](policy/generation/index.md). Follow its coding standard and the guidance for the parts of the code you will change.
+- After implementing a C++ change, review your own diff using the [POLC review index](policy/review/index.md). Use the same index for a requested C++ review. Check the affected layers and invariants.
+- Edit policy inputs under [`.polc/`](.polc/) and use the [policy maintenance commands](docs/cpp-migration.md#policy-compiler-adoption) to regenerate and check the output.
 
 ## Implementation
 
 - Make only changes required by the task.
 - Use `docs/cpp-migration.md` and issue #22 for Pi validation and deployment status. Review unit responsibilities, public interfaces, and dependencies with the project owner before scaffolding. Agree on each component’s scope with the owner before implementing it.
-- Read `policy/generation/index.md` before writing or changing C++. Use its routes to find the applicable standards and project context.
-- Read `policy/review/index.md` before reviewing a C++ change. Use the affected layer and invariant guidance to verify it.
-- Edit policy inputs under `.polc/`, then use the regeneration and check commands in `docs/cpp-migration.md` to update the generated files.
 - When a change alters operator-visible behavior, a wire or journal format, a configuration setting, or a safety guarantee, update its owning contract or invariant in the same commit. Check the changed claims against the implementation and relevant tests, and verify any updated examples and links.
 - Use the [architecture map](docs/contracts/architecture.md) to find the implementation. If a change moves responsibility, changes a handoff, or renames a linked entry point, update the map in the same commit.
 - Do not execute physical machine motion or recovery tests without operator authorization.
