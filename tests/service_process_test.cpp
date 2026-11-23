@@ -169,6 +169,7 @@ class TestController {
     void release_job() { finish_job_ = true; }
     void report_idle_on_hold() { idle_on_hold_ = true; }
     void alarm() { force_alarm_ = true; }
+    void alarm_on_spindle_warmup() { alarm_on_spindle_ = true; }
     void suppress_status() { suppress_status_ = true; }
     void report_position(bool enabled) { report_position_ = enabled; }
     void report_offset_z(int offset) { offset_z_ = offset; }
@@ -216,6 +217,12 @@ class TestController {
     }
 
     void status() {
+        if (statuses_before_alarm_ > 0) {
+            --statuses_before_alarm_;
+            if (statuses_before_alarm_ == 0) {
+                force_alarm_ = true;
+            }
+        }
         if (force_alarm_) {
             state_ = State::alarm;
         }
@@ -285,6 +292,11 @@ class TestController {
         } else if (!line_.starts_with("M5G21") && !line_.starts_with("M3S") &&
                    !line_.starts_with("G0G17")) {
             return false;
+        }
+        if (line_.starts_with("M3S") && alarm_on_spindle_.exchange(false)) {
+            // Two Idle reports let the sender confirm the spindle command before the alarm.
+            constexpr unsigned kSpindleAlarmStatus = 3;
+            statuses_before_alarm_ = kSpindleAlarmStatus;
         }
         trace_line();
         return true;
@@ -365,6 +377,8 @@ class TestController {
     std::atomic_bool finish_job_{false};
     std::atomic_bool idle_on_hold_{false};
     std::atomic_bool force_alarm_{false};
+    std::atomic_bool alarm_on_spindle_{false};
+    unsigned statuses_before_alarm_ = 0;
     std::jthread worker_;
 };
 
@@ -990,18 +1004,17 @@ TEST_CASE("An alarm during spindle warm-up leaves the original checkpoint assess
     REQUIRE(recovery_request(*client, "recover-setup", plan).at("outcome") == "completed");
     const auto positioned = recovery_request(*client, "recover", plan);
     REQUIRE(positioned.at("outcome") == "completed");
+    rig.controller->alarm_on_spindle_warmup();
     const auto starting = request(*client, "recover-spindle", {{"plan_id", plan}}, "start-spindle");
     REQUIRE(starting.at("outcome") == "accepted");
-    eventually([&] {
-        const auto wire = rig.controller->recovery_trace();
-        return !wire.empty() && wire.back().text == "M3S9000.000000";
-    });
-    rig.controller->alarm();
+    const auto interrupted = wait_operation(*client, starting);
+    INFO(interrupted.dump());
+    REQUIRE(interrupted.at("outcome") == "failed");
+    const auto wire = rig.controller->recovery_trace();
+    CHECK((wire.size() == kPositioningLines + 1 && wire.back().text == "M3S9000.000000"));
     const auto journal =
         rig.root / "jobs" / positioned.at("run_id").get<std::string>() / "job.json";
     eventually([&] { return Json::parse(read_file(journal)).at("status") == "interrupted"; });
-    CHECK(rig.controller->recovery_trace().size() == kPositioningLines + 1);
-    CHECK(wait_operation(*client, starting).at("outcome") == "failed");
     CHECK(recovery_request(*client, "recover-spindle", plan).at("outcome") == "rejected");
     const auto reassessed = select_older_recovery(rig);
     CHECK(reassessed.at("plan_id") != plan);

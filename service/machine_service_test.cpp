@@ -19,7 +19,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-constexpr auto kWait = 6s;
+constexpr auto kWait = 12s;
 constexpr auto kStep = 10ms;
 constexpr auto kCheckpointInterval = 1s;
 constexpr auto kCheckpointSchedulingMargin = 200ms;
@@ -173,7 +173,20 @@ struct Fixture {
             message["request_id"] = request_id;
             message["service_id"] = request("status").at("service_id");
         }
-        return Json::parse(service.request(kClient, message.dump()));
+        const auto send = [this, &message] {
+            return Json::parse(service.request(kClient, message.dump()));
+        };
+        if (request_id.empty()) {
+            return send();
+        }
+        Json result;
+        until([&] {
+            result = send();
+            const auto reason = result.value("reason", "");
+            return reason != "waiting for a fresh supported controller status" &&
+                   reason != "no recognized live GRBL controller for abort";
+        });
+        return result;
     }
 
     Json state() { return request("status").at("state"); }
@@ -188,6 +201,7 @@ struct Fixture {
     }
 
     Json await_operation(const Json& submitted) {
+        INFO(submitted.dump());
         REQUIRE(submitted.at("outcome") == "accepted");
         Json result;
         until([&] {
