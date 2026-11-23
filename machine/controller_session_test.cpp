@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -144,6 +145,58 @@ TEST_CASE("Connection reads status and identity before admitting program lines")
     CHECK(rig.last<SessionChange>().state == SessionState::probing);
     rig.feed(kIdle);
     CHECK(rig.last<SessionChange>().state == SessionState::ready);
+}
+
+TEST_CASE("Settings discovery reads booleans with optional GD32 descriptions") {
+    Harness rig;
+    rig.open(kSingleLine);
+    rig.session->submit_command(LineId{1}, ReadSettings{});
+    rig.drain();
+    REQUIRE(rig.wire->writes().back() == "$$\n");
+
+    std::string reply;
+    auto units = core::Units::mm;
+    bool homing = true;
+    SECTION("bare metric and enabled homing") { reply = "$13=0\r\n$22=1\r\n"; }
+    SECTION("bare inch and disabled homing") {
+        reply = "$13=1\r\n$22=0\r\n";
+        units = core::Units::inch;
+        homing = false;
+    }
+    SECTION("recorded GD32 metric and enabled homing") {
+        reply = "$13=0 (report inches,bool)\r\n$22=1 (home cycle,bool)\r\n";
+    }
+    SECTION("annotated inch and disabled homing") {
+        reply = "$13=1 (report inches,bool)\r\n$22=0 (home cycle,bool)\r\n";
+        units = core::Units::inch;
+        homing = false;
+    }
+    rig.feed(reply + "ok\r\n");
+    const auto settings = rig.last<SettingsObservation>();
+    CHECK(settings.epoch == rig.last<StatusObservation>().epoch);
+    CHECK(settings.line == LineId{1});
+    REQUIRE(settings.report_units);
+    CHECK(*settings.report_units == units);
+    REQUIRE(settings.homing_enabled);
+    CHECK(*settings.homing_enabled == homing);
+}
+
+TEST_CASE("Malformed settings leave reporting units and homing unknown") {
+    for (const auto* reply :
+         {"$13=10\r\n$22=2\r\n", "$13=1junk\r\n$22=0junk\r\n",
+          "$13=0 (unclosed\r\n$22=1 (unclosed\r\n", "$13=0 (units) junk\r\n$22=1 (homing) junk\r\n",
+          "$13=0 (units) trailing)\r\n$22=1 (homing))\r\n",
+          "$130=0 (travel)\r\n$220=1 (other)\r\n"}) {
+        CAPTURE(reply);
+        Harness rig;
+        rig.open(kSingleLine);
+        rig.session->submit_command(LineId{1}, ReadSettings{});
+        rig.drain();
+        rig.feed(std::string{reply} + "ok\r\n");
+        const auto settings = rig.last<SettingsObservation>();
+        CHECK_FALSE(settings.report_units);
+        CHECK_FALSE(settings.homing_enabled);
+    }
 }
 
 TEST_CASE("Send credit follows paired replies and includes each terminator") {

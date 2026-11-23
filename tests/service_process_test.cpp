@@ -306,7 +306,7 @@ class TestController {
         if (line_ == "$I") {
             reply("[VER:1.1h.20190825:]\r\n[OPT:V,15,128]\r\n");
         } else if (line_ == "$$") {
-            reply("$13=0\r\n$22=1\r\n");
+            reply("$13=0 (report inches,bool)\r\n$22=1 (home cycle,bool)\r\n");
         } else if (line_ == "$G") {
             reply("[GC:G0 G54 G17 G20 G91 G94 M5 M9 T0 F10 S0]\r\n");
         } else if (line_ == "$H") {

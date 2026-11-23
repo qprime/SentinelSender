@@ -646,11 +646,16 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
 
     void handle(ControllerMessage& message) {
         if (awaiting_command<ReadSettings>()) {
-            if (message.text == "$13=0" || message.text == "$13=1") {
-                settings_.report_units =
-                    message.text.ends_with('1') ? core::Units::inch : core::Units::mm;
-            } else if (message.text == "$22=0" || message.text == "$22=1") {
-                settings_.homing_enabled = message.text.ends_with('1');
+            auto text = std::string_view{message.text};
+            if (const auto description = text.find(" (");
+                description != std::string_view::npos &&
+                text.find(')', description) == text.size() - 1) {
+                text = text.substr(0, description);
+            }
+            if (text == "$13=0" || text == "$13=1") {
+                settings_.report_units = text.ends_with('1') ? core::Units::inch : core::Units::mm;
+            } else if (text == "$22=0" || text == "$22=1") {
+                settings_.homing_enabled = text.ends_with('1');
             }
         }
         events_(std::move(message));
