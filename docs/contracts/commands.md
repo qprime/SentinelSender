@@ -33,14 +33,14 @@ acceptance depends on configuration, live state, and required readback. The curr
 | `status` | Connection, epoch, controller report, reference and position evidence, UPS status, active recovery, and run progress. |
 | `operation ID` | Checks an accepted operation's current or terminal result. |
 | `events --after N` | Reads up to 16 ordered events and a current snapshot. |
-| `home` | Requires Idle or Alarm and configured homing. Completion requires the homing reply and fresh Idle with machine position. |
+| `home` | Requires Idle or Alarm and configured homing. Live position reports may pause during the cycle. Completion requires the homing reply and a new correlated Idle report with machine position. |
 | `unlock` | Requires Alarm. Reports Idle after unlock and leaves the machine reference unverified. |
 | `jog x DISTANCE --feed FEED` | Accepts x, y, or z in millimeters, and mm/min. Requires a homed machine with fresh position and verified signed bounds. One relative jog at a time. Default feed 300 mm/min, capped at 600 mm/min and 30 seconds of nominal travel. GRBL jogs preserve the job's modal state. |
 | `jog-cancel` | Cancels an active jog and checks a fresh Idle. A disconnect of the originating client requests the same cancellation. |
 | `zero [x\|y\|z\|all]` | Sets work zero in the active work coordinate system from Idle. Confirms selected work values by readback. |
 | `run FILE` | Uses a path on the Pi. The service stages the source, queries modal state, and checks fresh Idle before sending the first line. The explicit command authorizes the run. |
 | `hold`, `resume` | Communicate with the active job. Hold succeeds on confirmed Hold:0. Resume requires the held run and current controller session. |
-| `stop`, `abort` | Stop asks for a controlled hold and reports uncertainty when the queue could still move. Abort resets GRBL and waits for its restart banner. |
+| `stop`, `abort` | Stop asks for a controlled hold and reports uncertainty when the queue could still move. Abort resets GRBL and waits for its restart banner. During a known active home in the current live controller session, explicit abort remains available when status has gone stale. |
 | `checkpoints RUN_ID` | Returns eligible checkpoints newest-first from the durable journal. Use `--before-sequence` for the next page. |
 | `recover-plan RUN_ID` | Verify the staged program and select the newest eligible checkpoint. Use `--checkpoint SEQUENCE` to rewind farther and `--soft` for reduced-feed re-entry. |
 | `recover-setup PLAN_ID` | Confirm fresh homing and manual restoration of the original XYZ work zero. Returns the planned clearance path. |

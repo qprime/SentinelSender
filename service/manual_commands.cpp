@@ -214,8 +214,10 @@ void MachineService::disconnected(ClientId client) {
 }
 
 Json MachineService::abort_controller(const Request& request, ClientId client) {
-    if (!fresh_status() || !status_ || status_->report.state == ControllerState::unknown ||
-        profile_.controller != "grbl") {
+    const bool active_home = controller_operation_ &&
+                             controller_operation_->command == Command::home && usable_controller();
+    if ((!fresh_status() && !active_home) || !status_ ||
+        status_->report.state == ControllerState::unknown || profile_.controller != "grbl") {
         return response("unavailable", "no recognized live GRBL controller for abort");
     }
     if (controller_operation_) {

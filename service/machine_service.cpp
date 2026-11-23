@@ -91,6 +91,10 @@ void MachineService::shutdown() {
     }
     if (controller_operation_ && controller_operation_->command == Command::jog) {
         cancel_jog();
+    } else if (controller_operation_ && controller_operation_->command == Command::home) {
+        needs_reset_ = true;
+        session_.send_realtime(machine::RealtimeCommand::hold);
+        complete_controller(Outcome::uncertain, "service shut down during homing");
     }
 }
 
@@ -111,6 +115,9 @@ void MachineService::tick() {
             fail_prepared("controller did not confirm job start");
         } else {
             needs_reset_ = true;
+            if (controller_operation_->command == Command::home) {
+                session_.send_realtime(machine::RealtimeCommand::hold);
+            }
             complete_controller(Outcome::uncertain,
                                 "controller did not confirm the command before its deadline");
         }

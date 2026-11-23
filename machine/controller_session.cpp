@@ -180,6 +180,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
 
     void submit_command(LineId line_id, ControllerCommand command) {
         if (probe_ != Probe::complete || reset_pending_ || !pending_.empty() ||
+            (std::holds_alternative<Home>(command) && !status_reliable_) ||
             (state_ != SessionState::ready && !alarm_suspended_) ||
             !controller_allows(command, controller_state_)) {
             publish_line(line_id, LineResult::unavailable);
@@ -214,7 +215,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
 
     void request_status(StatusRequestId request) {
         if (!opened_ || reset_pending_ || probe_ == Probe::identity || status_pending_ ||
-            status_queued()) {
+            status_queued() || has_pending_home()) {
             notice(SessionReason::control_unavailable, request);
             return;
         }
@@ -234,6 +235,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
                 cancel_jog();
                 break;
             case RealtimeCommand::hold:
+                cancel_queued_home();
                 paused_ = true;
                 std::erase_if(controls_, [](const ControlWrite& item) {
                     return item.kind == WriteKind::resume || item.kind == WriteKind::hold;
@@ -390,6 +392,25 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             controls_, [](const ControlWrite& item) { return item.kind == WriteKind::status; });
     }
 
+    bool has_pending_home() const {
+        return std::ranges::any_of(pending_, [](const PendingLine& line) {
+            return line.command && std::holds_alternative<Home>(*line.command) && !line.uncertain;
+        });
+    }
+
+    void cancel_queued_home() {
+        const auto next = std::ranges::find_if(pending_, [](const PendingLine& line) {
+            return line.command && std::holds_alternative<Home>(*line.command) && !line.deadline;
+        });
+        if (next == pending_.end()) {
+            return;
+        }
+        const auto line_id = next->line_id;
+        reserved_ -= next->bytes.size();
+        pending_.erase(next);
+        publish_line(line_id, LineResult::cancelled);
+    }
+
     void queue_control(ControlWrite item) {
         if (controls_.size() >= kControlQueueLimit) {
             notice(SessionReason::control_unavailable, item.request);
@@ -433,11 +454,14 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         if (next == pending_.end()) {
             return;
         }
+        const auto command = next->command;
+        if (command && std::holds_alternative<Home>(*command) && status_pending_) {
+            return;
+        }
         if (!can_write(*next)) {
             reject_stale_command(next);
             return;
         }
-        const auto command = next->command;
         const auto timeout = command && std::holds_alternative<Home>(*command)
                                  ? kHomeReplyTimeout
                                  : options_.reply_timeout;
@@ -462,6 +486,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     bool can_write(const PendingLine& line) const {
         if (line.command) {
             return (state_ == SessionState::ready || alarm_suspended_) &&
+                   (!std::holds_alternative<Home>(*line.command) || status_reliable_) &&
                    controller_allows(*line.command, controller_state_);
         }
         return state_ == SessionState::ready && !paused_ && !program_retired_ &&
@@ -688,10 +713,12 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     }
 
     void on_status_timeout() {
-        notice(SessionReason::status_timeout, status_request_);
+        const auto request = status_request_;
         status_pending_ = false;
         status_request_.reset();
         status_reliable_ = false;
+        cancel_queued_home();
+        notice(SessionReason::status_timeout, request);
         if (state_ == SessionState::probing) {
             end(SessionState::faulted, SessionReason::status_timeout);
         }

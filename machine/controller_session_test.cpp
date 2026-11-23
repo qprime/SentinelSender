@@ -197,6 +197,100 @@ TEST_CASE("Malformed settings leave reporting units and homing unknown") {
     }
 }
 
+TEST_CASE("Homing settles prior status and polls only after its acknowledgment", "[homing]") {
+    SessionOptions options;
+    options.status_timeout = kShortTimeout;
+    Harness rig(options);
+    rig.open(kSingleLine);
+    rig.session->request_status(StatusRequestId{1});
+    rig.drain();
+    rig.session->submit_command(LineId{1}, Home{});
+    rig.drain();
+    CHECK(rig.count(LineId{1}, LineResult::transmitted) == 0);
+    CHECK(rig.wire->writes().back() == "?");
+    rig.feed(kIdle);
+    REQUIRE(rig.count(LineId{1}, LineResult::transmitted) == 1);
+    CHECK(rig.wire->writes().back() == "$H\n");
+    rig.session->request_status(StatusRequestId{2});
+    rig.drain();
+    CHECK(rig.last<SessionNotice>().reason == SessionReason::control_unavailable);
+    rig.wait_for(kWaitForTimeout);
+    CHECK(rig.last<SessionChange>().state == SessionState::ready);
+    CHECK(rig.count(LineId{1}, LineResult::uncertain) == 0);
+    rig.feed(kIdle);
+    CHECK_FALSE(rig.last<StatusObservation>().request);
+    CHECK(rig.count(LineId{1}, LineResult::acknowledged) == 0);
+    rig.feed("ok\n");
+    rig.session->request_status(StatusRequestId{3});
+    rig.drain();
+    rig.feed(kIdle);
+    CHECK(rig.last<StatusObservation>().request.value_or(StatusRequestId{0}).value == 3);
+    CHECK(rig.count(LineId{1}, LineResult::acknowledged) == 1);
+}
+
+TEST_CASE("A status timeout cancels an unsent home and cannot resurrect it", "[homing]") {
+    SessionOptions options;
+    options.status_timeout = kShortTimeout;
+    Harness rig(options);
+    rig.open(kSingleLine);
+    rig.session->request_status(StatusRequestId{1});
+    rig.drain();
+    rig.session->submit_command(LineId{1}, Home{});
+    rig.drain();
+    rig.wait_for(kWaitForTimeout);
+    CHECK(rig.count(LineId{1}, LineResult::cancelled) == 1);
+    rig.feed(kIdle);
+    rig.session->submit_command(LineId{2}, Home{});
+    rig.drain();
+    CHECK(rig.count(LineId{2}, LineResult::unavailable) == 1);
+    CHECK(std::ranges::find(rig.wire->writes(), "$H\n") == rig.wire->writes().end());
+    rig.session->request_status(StatusRequestId{2});
+    rig.drain();
+    rig.feed(kIdle);
+    CHECK_FALSE(rig.last<StatusObservation>().request);
+}
+
+TEST_CASE("A hold cancels a home queued behind status instead of leaving it resumable",
+          "[homing]") {
+    Harness rig;
+    rig.open(kSingleLine);
+    rig.session->request_status(StatusRequestId{1});
+    rig.drain();
+    rig.session->submit_command(LineId{1}, Home{});
+    rig.drain();
+    rig.session->send_realtime(RealtimeCommand::hold);
+    rig.drain();
+    CHECK(rig.count(LineId{1}, LineResult::cancelled) == 1);
+    CHECK(rig.wire->writes().back() == "!");
+    rig.feed(kIdle);
+    rig.session->send_realtime(RealtimeCommand::resume);
+    rig.drain();
+    CHECK(std::ranges::find(rig.wire->writes(), "$H\n") == rig.wire->writes().end());
+}
+
+TEST_CASE("Reset retires both queued and silently executing homing commands", "[homing]") {
+    Harness rig;
+    rig.open(kSingleLine);
+    auto expected = LineResult::uncertain;
+    auto transmitted = 1U;
+    SECTION("queued behind status") {
+        expected = LineResult::cancelled;
+        transmitted = 0U;
+        rig.session->request_status(StatusRequestId{1});
+        rig.drain();
+    }
+    SECTION("already transmitted") {}
+    rig.session->submit_command(LineId{1}, Home{});
+    rig.drain();
+    rig.session->send_realtime(RealtimeCommand::reset);
+    rig.drain();
+    CHECK(rig.wire->writes().back() == "\x18");
+    rig.feed("Grbl 1.1f ['$' for help]\r\n");
+    CHECK(rig.last<SessionChange>().reason == SessionReason::controller_reset);
+    CHECK(rig.count(LineId{1}, expected) == 1);
+    CHECK(rig.count(LineId{1}, LineResult::transmitted) == transmitted);
+}
+
 TEST_CASE("Send credit follows paired replies and includes each terminator") {
     Harness rig;
     rig.open();

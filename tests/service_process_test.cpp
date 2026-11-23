@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -52,6 +53,7 @@ char** environment() {
 #endif
 }
 constexpr auto kInterval = 25ms;
+constexpr auto kSilentHome = 2200ms;
 
 class Process {
  public:
@@ -171,6 +173,12 @@ class TestController {
     void alarm() { force_alarm_ = true; }
     void alarm_on_spindle_warmup() { alarm_on_spindle_ = true; }
     void suppress_status() { suppress_status_ = true; }
+    void silence_next_home() { silence_home_ = true; }
+    [[nodiscard]] unsigned suppressed_statuses() const { return suppressed_statuses_; }
+    void release_status() {
+        suppress_status_ = false;
+        release_status_ = true;
+    }
     void report_position(bool enabled) { report_position_ = enabled; }
     void report_offset_z(int offset) { offset_z_ = offset; }
 
@@ -240,7 +248,9 @@ class TestController {
     bool realtime(char byte) {
         switch (byte) {
             case '?':
-                if (!suppress_status_) {
+                if (suppress_status_ || home_ready_) {
+                    ++suppressed_statuses_;
+                } else {
                     status();
                 }
                 return true;
@@ -260,6 +270,7 @@ class TestController {
                 state_ = State::idle;
                 return true;
             case '\x18':
+                home_ready_.reset();
                 state_ = State::idle;
                 reply("Grbl 1.1h ['$' for help]\r\n");
                 return true;
@@ -311,6 +322,10 @@ class TestController {
             reply("[GC:G0 G54 G17 G20 G91 G94 M5 M9 T0 F10 S0]\r\n");
         } else if (line_ == "$H") {
             ++homes_;
+            if (silence_home_.exchange(false)) {
+                home_ready_ = Clock::now() + kSilentHome;
+                return;
+            }
             state_ = State::idle;
         } else if (line_ == "$X") {
             force_alarm_ = false;
@@ -332,6 +347,14 @@ class TestController {
     void read(const std::stop_token& token) {
         std::array<char, kReadBufferBytes> buffer{};
         while (!token.stop_requested()) {
+            if (home_ready_ && Clock::now() >= *home_ready_) {
+                home_ready_.reset();
+                state_ = State::idle;
+                reply("ok\r\n");
+            }
+            if (release_status_.exchange(false)) {
+                status();
+            }
             pollfd pending{descriptor_, POLLIN, 0};
             if (::poll(&pending, 1, static_cast<int>(kInterval.count())) <= 0) {
                 continue;
@@ -367,6 +390,10 @@ class TestController {
     std::atomic_int offset_z_{kHomeZ};
     std::atomic_bool report_position_{true};
     std::atomic_bool suppress_status_{false};
+    std::atomic_bool silence_home_{false};
+    std::atomic_bool release_status_{false};
+    std::atomic_uint suppressed_statuses_{0};
+    std::optional<Clock::time_point> home_ready_;
     mutable std::mutex trace_mutex_;
     std::vector<WireLine> trace_;
     std::atomic_uint program_lines_{0};
@@ -690,6 +717,102 @@ class TestNut {
     std::atomic<Mode> mode_{Mode::mains};
     std::jthread worker_;
 };
+
+TEST_CASE("A silent homing cycle confirms only after its reply and a fresh status", "[homing]") {
+    Fixture rig;
+    rig.controller->silence_next_home();
+    auto observer = rig.client();
+    const auto accepted = request(*observer, "home", Json::object(), "silent-home");
+    REQUIRE(accepted.at("outcome") == "accepted");
+    eventually([&] { return rig.controller->homes() == 1; });
+    const auto sequence = request(*observer, "status").at("state").at("controller").at("sequence");
+    rig.controller->release_status();
+    eventually([&] {
+        return request(*observer, "status").at("state").at("controller").at("sequence") > sequence;
+    });
+    CHECK(request(*observer, "status").at("state").at("machine_reference") == false);
+    CHECK(request(*observer, "operation", {{"operation_id", accepted.at("operation_id")}})
+              .at("outcome") == "accepted");
+    const auto completed = wait_operation(*observer, accepted);
+    CHECK(completed.at("outcome") == "completed");
+    CHECK(completed.at("state_after").at("machine_reference") == true);
+    CHECK(rig.controller->homes() == 1);
+}
+
+TEST_CASE("An explicit abort resets a silent home even after status becomes stale", "[homing]") {
+    Fixture rig;
+    rig.controller->silence_next_home();
+    auto observer = rig.client();
+    const auto accepted = request(*observer, "home", Json::object(), "abort-silent-home");
+    REQUIRE(accepted.at("outcome") == "accepted");
+    eventually([&] {
+        return request(*observer, "status").at("state").at("controller").at("fresh") == false;
+    });
+    const auto aborted =
+        wait_operation(*observer, request(*observer, "abort", Json::object(), "abort-home"));
+    CHECK(aborted.at("outcome") == "completed");
+    CHECK(request(*observer, "operation", {{"operation_id", accepted.at("operation_id")}})
+              .at("outcome") == "interrupted");
+    CHECK(request(*observer, "status").at("state").at("machine_reference") == false);
+    CHECK(rig.controller->homes() == 1);
+}
+
+Json queue_home_behind_status(Fixture& rig, io::LocalClient& observer) {
+    const auto sequence = request(observer, "status").at("state").at("controller").at("sequence");
+    eventually([&] {
+        return request(observer, "status").at("state").at("controller").at("sequence") > sequence;
+    });
+    const auto suppressed = rig.controller->suppressed_statuses();
+    rig.controller->suppress_status();
+    eventually([&] { return rig.controller->suppressed_statuses() > suppressed; });
+    const auto home = request(observer, "home", Json::object(), "queued-home");
+    REQUIRE(home.at("outcome") == "accepted");
+    CHECK(rig.controller->homes() == 0);
+    return home;
+}
+
+TEST_CASE("Shutdown cancels a queued home before a delayed status can release it", "[homing]") {
+    Fixture rig;
+    auto observer = rig.client();
+    queue_home_behind_status(rig, *observer);
+    rig.service->signal(SIGTERM);
+    eventually([&] {
+        try {
+            auto client = rig.client();
+            request(*client, "status");
+            return false;
+        } catch (const std::exception&) {
+            return true;
+        }
+    });
+    rig.controller->release_status();
+    CHECK(rig.service->wait() == 0);
+    CHECK(rig.controller->homes() == 0);
+}
+
+TEST_CASE("UPS input loss cancels a queued home before a delayed status can release it",
+          "[homing]") {
+    TestNut ups;
+    Fixture rig(ups.config());
+    auto observer = rig.client();
+    eventually([&] {
+        return request(*observer, "status").at("state").at("power").at("allows_new_motion") == true;
+    });
+    const auto home = queue_home_behind_status(rig, *observer);
+    ups.mode(TestNut::Mode::battery);
+    CHECK(wait_operation(*observer, home).at("outcome") == "interrupted");
+    rig.controller->release_status();
+    eventually([&] {
+        return request(*observer, "status").at("state").at("controller").at("fresh") == true;
+    });
+    ups.mode(TestNut::Mode::mains);
+    eventually([&] {
+        return request(*observer, "status").at("state").at("power").at("allows_new_motion") == true;
+    });
+    CHECK(request(*observer, "home", Json::object(), "after-home-power-loss").at("outcome") ==
+          "rejected");
+    CHECK(rig.controller->homes() == 0);
+}
 
 Json start_power_job(Fixture& rig, io::LocalClient& observer) {
     eventually([&] {
