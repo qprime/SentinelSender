@@ -34,3 +34,16 @@ Gate motion on verified state and the applicable operator approvals. Unknown sta
 | Power monitoring | [PW](power.md) |
 | Recovery | [RC](recovery.md) |
 | Display and observers | [DI](display.md) |
+
+## Pi acceptance mapping
+
+The [issue-22 record](../validation/issue-22.md) separates native simulation, controller readback, and operator observation.
+
+| Invariants | Acceptance evidence |
+| --- | --- |
+| GA-5, SM-6 | Stationary service startup; no automatic replay; home/zero and final Idle readback. |
+| CO-1, CO-2, JN-2, JN-5 | Distinct MPos/WPos/WCO; intermittent-WCO and changed-context regressions in [job tests](../../tests/job_journal_test.cpp); verified checkpoints 3 and 4. |
+| JN-6, JN-8, RC-1 through RC-6 | Staged hash and approval records; normal recovery from line 104 and rewind from line 54; spindle-off clearance and approach. |
+| RC-7 | Soft replay metadata, native geometry/feed tests, and controller program feed samples of 60 then 120 mm/min. |
+| PW | Native simulated NUT/GRBL input-loss and restart tests. Physical UPS remains uncommissioned; deployment leaves power monitoring unset. |
+| JN-7, DI | CNC Platform consumer compatibility, passive observers, private local IPC, and client-disconnect jog cancellation. |

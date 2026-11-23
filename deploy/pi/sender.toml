@@ -1,0 +1,4 @@
+# Initial Pi installation: optional power monitoring remains unset.
+[job]
+machine_profile = "/etc/sentinel-sender/genmitsu-4040.toml"
+journal_root = "/var/lib/sentinel-sender/jobs"

@@ -1,0 +1,20 @@
+[Unit]
+Description=Sentinel Sender CNC controller service
+After=local-fs.target
+
+[Service]
+Type=simple
+User=squinlan
+Group=squinlan
+SupplementaryGroups=dialout
+UMask=0077
+RuntimeDirectory=sentinel-sender
+RuntimeDirectoryMode=0700
+ExecStart=/opt/sentinel-sender/current/bin/sentinel-service --config /etc/sentinel-sender/sender.toml --socket /run/sentinel-sender/control.sock
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

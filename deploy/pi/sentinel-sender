@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+exec /opt/sentinel-sender/current/bin/sentinel-sender --socket /run/sentinel-sender/control.sock "$@"

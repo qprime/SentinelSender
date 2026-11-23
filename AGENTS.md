@@ -28,6 +28,10 @@
 - [Diagnose and measure](docs/workflows/diagnose-and-measure.md) when needed
 - [Release and deploy](docs/workflows/release.md)
 
+## Lab deployment
+
+Use the [Pi deployment guide](docs/pi-deployment.md) and [acceptance record](docs/validation/issue-22.md) for installed paths, tested firmware quirks, physical axis signs, and commissioned limits. Only one normal or validation service may own the USB controller. Keep full reference bounds unverified until commissioning; the acceptance jog/recovery window is deliberately smaller than configured travel.
+
 ## Repository workflow
 
 - Work directly on `main`. Do not create branches, worktrees, or pull requests unless requested.

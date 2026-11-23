@@ -56,7 +56,7 @@ The repository was cleaned before the C++ scaffold. The Python sender, its tests
 | [#19](https://github.com/qprime/SentinelSender/issues/19) | Machine service, command catalog, CLI, and events | Complete |
 | [#20](https://github.com/qprime/SentinelSender/issues/20) | Pi-only UPS monitoring and power-event handling | Complete |
 | [#21](https://github.com/qprime/SentinelSender/issues/21) | Checkpoint recovery, rewind, and soft resume | Complete |
-| [#22](https://github.com/qprime/SentinelSender/issues/22) | Native Pi validation and C++ deployment | Open |
+| [#22](https://github.com/qprime/SentinelSender/issues/22) | Native Pi validation and C++ deployment | Validated; C++ installed |
 
 [#21](https://github.com/qprime/SentinelSender/issues/21) also completed [#8](https://github.com/qprime/SentinelSender/issues/8) file identity and [#9](https://github.com/qprime/SentinelSender/issues/9) soft resume. [#19](https://github.com/qprime/SentinelSender/issues/19) completed [#12](https://github.com/qprime/SentinelSender/issues/12) machine commands.
 
@@ -92,8 +92,7 @@ The [Genmitsu lab notes](../README.md#genmitsu-lab-notes) record direct controll
 tests, including axis observations, a delayed arc acknowledgment, and an Idle
 report with drive power off. Use them as the baseline for supervised acceptance.
 
-#22 will record supervised hardware evidence for connection, machine commands, a pen
-program, hold/resume, recovery with rewind, and soft resume. The native Pi suite will exercise the power-event workflow with simulated NUT and GRBL. Deployment leaves
+The [issue-22 acceptance record](validation/issue-22.md) records supervised connection, machine commands, spindle-off program paths, hold/resume, normal recovery, rewind, and soft resume. Native development and sanitizer suites each passed 91 tests, including simulated NUT/GRBL power events. The [Pi deployment guide](pi-deployment.md) covers the installed C++ runtime, configuration migration, private IPC, stationary startup, and demonstrated version/configuration rollback. Deployment leaves
 `[power]` unset while UPS hardware selection and commissioning are deferred.
 Record the tested firmware, toolchain, build revision, and observations in #22.
 Deployment also covers journal compatibility, installation, configuration
