@@ -15,18 +15,23 @@ The service runs on a Raspberry Pi connected to the controller. It owns the cont
 ## How it works
 
 ~~~text
-CLI or other local client
-           |
-     Local Unix socket
-           |
-   SentinelSender service
-           |
-        USB serial
-           |
-      CNC controller
+Remote terminal or script
+          | SSH
+          v
+    CLI on the Pi          Other programs on the Pi
+          |                          |
+          +--------------------------+
+                       |
+             JSON API (Unix socket)
+                       |
+              SentinelSender service
+                       |
+                   USB serial
+                       |
+                 CNC controller
 ~~~
 
-The service owns the controller connection and coordinates motion requests, G-code streaming, and status reads. Clients on the Pi share that service, so a dashboard can monitor a job started from an SSH session.
+On the Pi, the CLI and other programs connect directly to the local JSON API. From another computer, a person or script can run the CLI on the Pi over SSH. The service owns the controller connection and coordinates motion requests, G-code streaming, and status reads. A monitor on the Pi can follow a job started over SSH.
 
 An acknowledgment confirms controller acceptance. Job completion requires a fresh Idle report after the final acknowledgment. Jogging requires current position evidence, a homed machine, and verified travel bounds.
 
