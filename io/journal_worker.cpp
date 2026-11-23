@@ -85,6 +85,20 @@ bool JournalWorker::try_append(core::JobRecord record, WriteHandler handler) {
         std::move(handler));
 }
 
+bool JournalWorker::try_append_power(core::PowerRecord record, WriteHandler handler) {
+    return state_->submit([record = std::move(record)](
+                              const Journal& journal) { return journal.append_power(record); },
+                          std::move(handler));
+}
+
+bool JournalWorker::try_previous_outage(std::string machine_id, OutageHandler handler) {
+    return state_->submit(
+        [machine_id = std::move(machine_id)](const Journal& journal) {
+            return journal.previous_outage(machine_id);
+        },
+        std::move(handler));
+}
+
 bool JournalWorker::try_inspect(std::string run_id, InspectHandler handler) {
     return state_->submit(
         [run_id = std::move(run_id)](const Journal& journal) { return journal.inspect(run_id); },

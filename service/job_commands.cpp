@@ -22,7 +22,8 @@ bool accepts_job_control(Command command, JobState state) {
             return state == JobState::held;
         case Command::stop:
         case Command::abort:
-            return !terminal(state) && state != JobState::finalizing;
+            return !terminal(state) && state != JobState::finalizing &&
+                   state != JobState::power_interrupting;
         default:
             return false;
     }
@@ -85,7 +86,8 @@ void MachineService::on_prepared(core::Result<core::PreparedJob> result) {
     }
     prepared_ = std::get<core::PreparedJob>(std::move(result));
     if (!controller_operation_ || !stage_failure_.empty() || shutting_down_ ||
-        staging_epoch_ != epoch_ || link_ != machine::SessionState::ready) {
+        !power_allows_motion() || staging_epoch_ != epoch_ ||
+        link_ != machine::SessionState::ready) {
         fail_prepared(stage_failure_.empty() ? "controller session changed during preparation"
                                              : stage_failure_);
         return;
@@ -131,7 +133,8 @@ void MachineService::cancel_pending_stage() {
 
 void MachineService::start_program(const machine::StatusObservation& status) {
     if (!prepared_ || !controller_operation_ || !stage_failure_.empty() || shutting_down_ ||
-        staging_epoch_ != epoch_ || link_ != machine::SessionState::ready) {
+        !power_allows_motion() || staging_epoch_ != epoch_ ||
+        link_ != machine::SessionState::ready) {
         fail_prepared("controller or service became unavailable before transmission");
         return;
     }
@@ -229,8 +232,8 @@ Json MachineService::job_control(const Request& request, ClientId client) {
         return response("rejected", "job state does not permit this control");
     }
     const auto command = request.spec->command;
-    if (command == Command::resume &&
-        (job_saving_ || link_ != machine::SessionState::ready || !fresh_status())) {
+    if (command == Command::resume && (!power_allows_motion() || job_saving_ ||
+                                       link_ != machine::SessionState::ready || !fresh_status())) {
         return response("rejected", "resume requires a fresh hold and a saved journal record");
     }
     if (!control_operation_.empty()) {

@@ -6,6 +6,7 @@
 #include <string_view>
 #include <utility>
 
+#include <boost/asio/ip/address.hpp>
 #include <toml++/toml.hpp>
 
 namespace sentinel::io {
@@ -14,6 +15,12 @@ namespace {
 constexpr unsigned kDefaultBaud = 115200;
 constexpr std::size_t kMaximumRetention = 10000;
 constexpr auto kMaximumCheckpointInterval = std::chrono::hours{24};
+constexpr std::size_t kMaximumUpsName = 64;
+constexpr std::uint16_t kMaximumPort = 65535;
+constexpr std::int64_t kMinimumPowerIntervalMs = 50;
+constexpr std::int64_t kMaximumPowerIntervalMs = 60000;
+constexpr std::int64_t kMaximumRuntimeSeconds = 86400;
+constexpr std::int64_t kMaximumChargePercent = 100;
 
 template <typename Value>
 Value get_or(const toml::table& table, std::string_view key, Value fallback) {
@@ -54,6 +61,57 @@ std::filesystem::path resolve(const std::filesystem::path& settings, const std::
     return (settings.parent_path() / value).lexically_normal();
 }
 
+struct PowerRange {
+    std::int64_t minimum;
+    std::int64_t maximum;
+};
+
+std::int64_t bounded(const toml::table& section, std::string_view field, std::int64_t fallback,
+                     PowerRange range) {
+    const auto value = get_or(section, field, fallback);
+    if (value < range.minimum || value > range.maximum) {
+        throw std::invalid_argument("power setting out of range: " + std::string(field));
+    }
+    return value;
+}
+
+core::NutSettings read_power(const toml::table& section) {
+    core::NutSettings power;
+    power.ups = require_text(section, "ups");
+    constexpr std::string_view characters =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-";
+    if (power.ups.size() > kMaximumUpsName ||
+        power.ups.find_first_not_of(characters) != std::string::npos) {
+        throw std::invalid_argument("invalid NUT UPS name");
+    }
+    power.address = get_or(section, "address", power.address);
+    boost::system::error_code error;
+    static_cast<void>(boost::asio::ip::make_address(power.address, error));
+    if (error) {
+        throw std::invalid_argument("power address must be a numeric IP address");
+    }
+    power.port =
+        static_cast<std::uint16_t>(bounded(section, "port", power.port, {1, kMaximumPort}));
+    power.poll_interval =
+        std::chrono::milliseconds{bounded(section, "poll_ms", power.poll_interval.count(),
+                                          {kMinimumPowerIntervalMs, kMaximumPowerIntervalMs})};
+    power.battery_interval = std::chrono::milliseconds{
+        bounded(section, "battery_poll_ms", power.battery_interval.count(),
+                {kMinimumPowerIntervalMs, kMaximumPowerIntervalMs})};
+    power.query_timeout =
+        std::chrono::milliseconds{bounded(section, "query_timeout_ms", power.query_timeout.count(),
+                                          {kMinimumPowerIntervalMs, kMaximumPowerIntervalMs})};
+    if (section.contains("critical_runtime_seconds")) {
+        power.critical_runtime = std::chrono::seconds{
+            bounded(section, "critical_runtime_seconds", 0, {1, kMaximumRuntimeSeconds})};
+    }
+    if (section.contains("critical_charge_percent")) {
+        power.critical_charge_percent = static_cast<unsigned>(
+            bounded(section, "critical_charge_percent", 0, {1, kMaximumChargePercent}));
+    }
+    return power;
+}
+
 core::Envelope read_envelope(const toml::table& input) {
     const core::Envelope bounds{
         {require_bound(input, "x_min"), require_bound(input, "y_min"),
@@ -92,6 +150,9 @@ core::Result<core::JobSettings> load_job_settings(const std::filesystem::path& p
         settings.checkpoint_interval = std::chrono::seconds{interval};
         settings.retained_records = static_cast<std::size_t>(retained);
         settings.maximum_program_bytes = static_cast<std::size_t>(file_bytes);
+        if (config.contains("power")) {
+            settings.power = read_power(require_table(config, "power"));
+        }
         return settings;
     } catch (const toml::parse_error& error) {
         return core::Failure{std::string(error.description()), {}};

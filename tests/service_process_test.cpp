@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
@@ -10,6 +11,9 @@
 #include <utility>
 #include <vector>
 
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/read_until.hpp>
+#include <boost/asio/write.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <fcntl.h>
 #include <nlohmann/json.hpp>
@@ -156,8 +160,10 @@ class TestController {
     [[nodiscard]] unsigned program_lines() const { return program_lines_; }
     [[nodiscard]] unsigned cancellations() const { return cancellations_; }
     [[nodiscard]] unsigned homes() const { return homes_; }
+    [[nodiscard]] unsigned holds() const { return holds_; }
     [[nodiscard]] unsigned jogs() const { return jogs_; }
     void release_job() { finish_job_ = true; }
+    void report_idle_on_hold() { idle_on_hold_ = true; }
     void alarm() { force_alarm_ = true; }
 
  private:
@@ -208,8 +214,9 @@ class TestController {
                 status();
                 return true;
             case '!':
+                ++holds_;
                 if (state_ == State::run) {
-                    state_ = State::hold;
+                    state_ = idle_on_hold_ ? State::idle : State::hold;
                 }
                 return true;
             case '~':
@@ -291,8 +298,10 @@ class TestController {
     std::atomic_uint program_lines_{0};
     std::atomic_uint cancellations_{0};
     std::atomic_uint homes_{0};
+    std::atomic_uint holds_{0};
     std::atomic_uint jogs_{0};
     std::atomic_bool finish_job_{false};
+    std::atomic_bool idle_on_hold_{false};
     std::atomic_bool force_alarm_{false};
     std::jthread worker_;
 };
@@ -361,9 +370,10 @@ struct Fixture {
     Path config = root / "settings.toml";
     std::unique_ptr<Process> service;
 
-    Fixture() {
+    explicit Fixture(std::string_view power_config = {}) {
         std::ofstream(config)
-            << "[job]\nmachine_profile='machine.toml'\njournal_root='jobs'\ncheckpoint_seconds=0\n";
+            << "[job]\nmachine_profile='machine.toml'\njournal_root='jobs'\ncheckpoint_seconds=0\n"
+            << power_config;
         std::ofstream(program) << "; Program fixture\nG1X2\n";
         start();
     }
@@ -532,6 +542,166 @@ TEST_CASE("A restarted service rejects stale request identities and leaves jobs 
         request(*observer, "checkpoints", {{"run_id", previous.at("run_id")}}, "inspect-previous"));
     CHECK(journal.at("outcome") == "completed");
     CHECK(journal.at("details").at("status") == "running");
+}
+
+class TestNut {
+ public:
+    enum class Mode : std::uint8_t { mains, battery, stalled };
+
+    TestNut() {
+        acceptor_.non_blocking(true);
+        worker_ = std::jthread([this](const std::stop_token& stop) { serve(stop); });
+    }
+
+    [[nodiscard]] std::string config() const {
+        return "\n[power]\nups='pi'\nport=" + std::to_string(port_) +
+               "\npoll_ms=100\nbattery_poll_ms=100\nquery_timeout_ms=200\n";
+    }
+
+    void mode(Mode mode) { mode_ = mode; }
+
+ private:
+    using Tcp = boost::asio::ip::tcp;
+    using Error = boost::system::error_code;
+
+    void serve(const std::stop_token& stop) {
+        while (!stop.stop_requested()) {
+            Tcp::socket peer(loop_);
+            Error error;
+            error = acceptor_.accept(peer, error);
+            if (error) {
+                std::this_thread::sleep_for(kInterval);
+            } else {
+                answer(peer, stop);
+            }
+        }
+    }
+
+    void answer(Tcp::socket& peer, const std::stop_token& stop) {
+        Error error;
+        std::string query;
+        constexpr std::size_t kRequestBytes = 256;
+        const auto size = boost::asio::read_until(
+            peer, boost::asio::dynamic_buffer(query, kRequestBytes), '\n', error);
+        if (error || query.substr(0, size) != "LIST VAR pi\n") {
+            return;
+        }
+        if (mode_ == Mode::stalled) {
+            while (!stop.stop_requested() && mode_ == Mode::stalled) {
+                std::this_thread::sleep_for(kInterval);
+            }
+            return;
+        }
+        const auto* const status = mode_ == Mode::battery ? "OB" : "OL";
+        const auto reply = std::string{"BEGIN LIST VAR pi\nVAR pi ups.status \""} + status +
+                           "\"\nEND LIST VAR pi\n";
+        [[maybe_unused]] const auto sent =
+            boost::asio::write(peer, boost::asio::buffer(reply), error);
+    }
+
+    boost::asio::io_context loop_;
+    Tcp::acceptor acceptor_{loop_, Tcp::endpoint{boost::asio::ip::address_v4::loopback(), 0}};
+    const std::uint16_t port_ = acceptor_.local_endpoint().port();
+    std::atomic<Mode> mode_{Mode::mains};
+    std::jthread worker_;
+};
+
+Json start_power_job(Fixture& rig, io::LocalClient& observer) {
+    eventually([&] {
+        return request(observer, "status").at("state").at("power").at("allows_new_motion") == true;
+    });
+    const auto accepted =
+        request(observer, "run", {{"file", rig.program.string()}}, "power-test-run");
+    REQUIRE(accepted.at("outcome") == "accepted");
+    eventually([&] { return rig.controller->program_lines() == 1; });
+    return accepted;
+}
+
+void check_restoration(const Fixture& rig, const Json& active, io::LocalClient& observer) {
+    eventually([&] {
+        const auto state = request(observer, "status").at("state");
+        return state.at("power").at("allows_new_motion") == true && state.at("job").is_null();
+    });
+    const auto run_id = active.at("run_id").get<std::string>();
+    const auto file = rig.root / "jobs" / "power-events.json";
+    eventually([&] {
+        const auto bytes = read_file(file);
+        if (bytes.empty()) {
+            return false;
+        }
+        const auto events = Json::parse(bytes);
+        return std::ranges::any_of(events, [&](const Json& event) {
+            return event.at("event") == "restored" && event.at("run_id") == run_id;
+        });
+    });
+    CHECK(rig.controller->program_lines() == 1);
+    const auto resume = request(observer, "resume", Json::object(), "after-restored");
+    CHECK(resume.at("outcome") == "rejected");
+}
+
+TEST_CASE("Pi-only UPS input loss interrupts an active run even when USB GRBL reports Idle") {
+    TestNut ups;
+    Fixture rig(ups.config());
+    auto observer = rig.client();
+    const auto active = start_power_job(rig, *observer);
+    rig.controller->report_idle_on_hold();
+    ups.mode(TestNut::Mode::battery);
+    const auto stopped = wait_operation(*observer, active);
+    REQUIRE(stopped.at("outcome") == "interrupted");
+    const auto job = stopped.at("state_after").at("job");
+    CHECK(job.at("power_hold") == "idle_reported");
+    CHECK(job.at("progress").at("completed") == 0);
+    CHECK(rig.controller->holds() >= 1);
+    ups.mode(TestNut::Mode::mains);
+    check_restoration(rig, active, *observer);
+}
+
+TEST_CASE("Power restoration can be associated with the interrupted run after service restart") {
+    TestNut ups;
+    Fixture rig(ups.config());
+    auto observer = rig.client();
+    const auto active = start_power_job(rig, *observer);
+    ups.mode(TestNut::Mode::battery);
+    CHECK(wait_operation(*observer, active).at("outcome") == "interrupted");
+    const auto history = rig.root / "jobs" / "power-events.json";
+    eventually([&] {
+        const auto bytes = read_file(history);
+        return !bytes.empty() && Json::parse(bytes).back().at("event") == "warning";
+    });
+    observer.reset();
+    rig.service.reset();
+    ups.mode(TestNut::Mode::mains);
+    rig.restart();
+    auto restarted = rig.client();
+    eventually([&] {
+        const auto bytes = read_file(history);
+        if (bytes.empty()) {
+            return false;
+        }
+        const auto last = Json::parse(bytes).back();
+        return last.at("event") == "restored" && last.at("run_id") == active.at("run_id");
+    });
+    CHECK(request(*restarted, "status").at("state").at("job").is_null());
+    CHECK(rig.controller->program_lines() == 0);
+}
+
+TEST_CASE("A stalled UPS query reports unavailable while the controller can still hold") {
+    TestNut ups;
+    Fixture rig(ups.config());
+    auto observer = rig.client();
+    const auto active = start_power_job(rig, *observer);
+    ups.mode(TestNut::Mode::stalled);
+    eventually([&] {
+        const auto state = request(*observer, "status").at("state");
+        return state.at("power").at("error") == "NUT query deadline expired";
+    });
+    const auto held =
+        wait_operation(*observer, request(*observer, "hold", Json::object(), "hold-during-stall"));
+    CHECK(held.at("outcome") == "completed");
+    CHECK(request(*observer, "operation", {{"operation_id", active.at("operation_id")}})
+              .at("outcome") == "accepted");
+    CHECK(request(*observer, "status").at("state").at("power").at("reading").at("supply") ==
+          "mains");
 }
 
 TEST_CASE("Controller error produces nonzero exit and one JSON response") {

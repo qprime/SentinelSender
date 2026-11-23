@@ -33,9 +33,12 @@ constexpr std::size_t kTimestampBytes = 32;
 constexpr int kByteHexDigits = 2;
 constexpr std::size_t kJsonBytes = std::size_t{64} * 1024;
 constexpr std::size_t kMaximumIdLength = 128;
+constexpr std::size_t kPowerRecords = 128;
+constexpr std::size_t kPowerHistoryBytes = std::size_t{1024} * 1024;
 constexpr std::string_view kRecordPrefix = "checkpoint_";
 constexpr std::string_view kRecordSuffix = ".json";
 constexpr std::string_view kMetadata = "job.json";
+constexpr std::string_view kPowerHistory = "power-events.json";
 constexpr std::string_view kStagedProgram = "program.nc";
 
 bool valid_id(std::string_view run_id) {
@@ -45,8 +48,9 @@ bool valid_id(std::string_view run_id) {
                std::string_view::npos;
 }
 
-std::string timestamp() {
-    const auto time = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+std::string timestamp(
+    std::chrono::system_clock::time_point when = std::chrono::system_clock::now()) {
+    const auto time = std::chrono::system_clock::to_time_t(when);
     std::tm utc{};
     std::array<char, kTimestampBytes> buffer{};
     if (::gmtime_r(&time, &utc) == nullptr ||
@@ -299,23 +303,72 @@ std::optional<SavedCheckpoint> read_checkpoint(const RecordFiles::value_type& fi
 Json make_record(const core::JobRecord& record, std::string_view run_id, std::string_view hash,
                  std::size_t sequence, std::string_view now) {
     const auto& progress = record.snapshot.progress;
+    return {
+        {"schema_version", kSchema},
+        {"job_id", run_id},
+        {"file_hash", hash},
+        {"sequence", sequence},
+        {"timestamp", now},
+        {"epoch", record.epoch},
+        {"event", record.snapshot.state == core::JobState::held ? "pause" : "checkpoint"},
+        {"status", core::job_status(record.snapshot.state)},
+        {"reason", record.snapshot.reason},
+        {"power_hold", record.snapshot.power_hold ? Json(core::name(*record.snapshot.power_hold))
+                                                  : Json(nullptr)},
+        {"transmitted_lines", progress.transmitted},
+        {"line_number", progress.accepted},
+        {"completed_lines", progress.completed},
+        {"source_line", progress.source_line},
+        {"position", position_json(record.position)},
+        {"modes", modes_json(record.modes)},
+        {"resume_eligible", record.resume_eligible},
+        {"terminal", record.terminal}};
+}
+
+Json power_reading(const std::optional<core::UpsReading>& reading) {
+    if (!reading) {
+        return nullptr;
+    }
+    const auto runtime = reading->runtime ? Json(reading->runtime->count()) : Json(nullptr);
+    return {{"supply", core::name(reading->supply)},
+            {"runtime_seconds", runtime},
+            {"charge_percent", optional_json(reading->charge_percent)},
+            {"low_battery", reading->low_battery},
+            {"forced_shutdown", reading->forced_shutdown}};
+}
+
+Json power_json(const core::PowerRecord& record) {
+    const auto& status = record.status;
     return {{"schema_version", kSchema},
-            {"job_id", run_id},
-            {"file_hash", hash},
-            {"sequence", sequence},
-            {"timestamp", now},
-            {"epoch", record.epoch},
-            {"event", record.snapshot.state == core::JobState::held ? "pause" : "checkpoint"},
-            {"status", core::job_status(record.snapshot.state)},
-            {"reason", record.snapshot.reason},
-            {"transmitted_lines", progress.transmitted},
-            {"line_number", progress.accepted},
-            {"completed_lines", progress.completed},
-            {"source_line", progress.source_line},
-            {"position", position_json(record.position)},
-            {"modes", modes_json(record.modes)},
-            {"resume_eligible", record.resume_eligible},
-            {"terminal", record.terminal}};
+            {"timestamp", timestamp(record.observed_at)},
+            {"machine_id", record.machine_id},
+            {"run_id", record.run_id.empty() ? Json(nullptr) : Json(record.run_id)},
+            {"event", core::name(record.event)},
+            {"monitor_health", core::name(status.health)},
+            {"blocks_motion", status.blocks_motion},
+            {"reading", power_reading(status.last_reading)},
+            {"level", status.level ? Json(core::name(*status.level)) : Json(nullptr)},
+            {"error", status.error}};
+}
+
+core::Result<Json> read_power_history(const path& file) {
+    std::error_code error;
+    const auto exists = std::filesystem::exists(file, error);
+    if (error) {
+        return Failure{"inspect power journal", error};
+    }
+    if (!exists) {
+        return Json::array();
+    }
+    const auto read = read_file(file, kPowerHistoryBytes);
+    if (const auto* bytes = std::get_if<std::string>(&read)) {
+        auto history = Json::parse(*bytes, nullptr, false);
+        if (!history.is_array() || history.size() > kPowerRecords) {
+            return Failure{"invalid power journal history", {}};
+        }
+        return history;
+    }
+    return std::get<Failure>(read);
 }
 
 }  // namespace
@@ -440,6 +493,48 @@ WriteResult Journal::append(const core::JobRecord& record) {
     latest_checkpoint_ = checkpoint;
     terminal_ = record.terminal;
     rotate();
+    return std::nullopt;
+}
+
+WriteResult Journal::append_power(const core::PowerRecord& record) const {
+    std::error_code error;
+    const auto root = std::filesystem::absolute(settings_.journal_root, error);
+    if (error) {
+        return Failure{"resolve power journal root", error};
+    }
+    if (auto failure = ensure_directory(root)) {
+        return failure;
+    }
+    const auto file = root / kPowerHistory;
+    auto previous = read_power_history(file);
+    if (auto* history = std::get_if<Json>(&previous)) {
+        if (history->size() == kPowerRecords) {
+            history->erase(history->begin());
+        }
+        history->push_back(power_json(record));
+        return publish_(file, history->dump(-1, ' ', false, Json::error_handler_t::replace));
+    }
+    return std::get<Failure>(std::move(previous));
+}
+
+core::Result<std::optional<core::PreviousOutage>> Journal::previous_outage(
+    std::string_view machine_id) const {
+    const auto history = read_power_history(settings_.journal_root / kPowerHistory);
+    const auto* records = std::get_if<Json>(&history);
+    if (records == nullptr) {
+        return std::get<Failure>(history);
+    }
+    for (auto entry = records->rbegin(); entry != records->rend(); ++entry) {
+        if (!entry->is_object() || entry->value("machine_id", "") != machine_id) {
+            continue;
+        }
+        if (!entry->value("blocks_motion", false)) {
+            break;
+        }
+        const auto run = entry->find("run_id");
+        const auto run_id = run != entry->end() && run->is_string() ? run->get<std::string>() : "";
+        return std::optional<core::PreviousOutage>{{run_id}};
+    }
     return std::nullopt;
 }
 

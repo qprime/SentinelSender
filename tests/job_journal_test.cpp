@@ -242,6 +242,99 @@ TEST_CASE("Hold and stop distinguish deceleration from a retained held queue") {
     CHECK(stop.terminal);
 }
 
+TEST_CASE("UPS interruption remains terminal when USB GRBL reports Idle") {
+    JobHarness rig;
+    rig.start();
+    rig.accept(1);
+    rig.job.interrupt_power(rig.now);
+    CHECK(rig.job.snapshot().state == JobState::power_interrupting);
+    CHECK(std::get<machine::RealtimeCommand>(rig.actions.at(rig.actions.size() - 2)) ==
+          machine::RealtimeCommand::hold);
+    rig.response(ControllerState::idle, true);
+    const auto saved = std::get<core::JobRecord>(rig.actions.back());
+    CHECK(saved.snapshot.power_hold == core::PowerHold::idle_reported);
+    CHECK(saved.snapshot.progress.completed == 0);
+    CHECK_FALSE(saved.resume_eligible);
+    CHECK_FALSE(saved.position.verified);
+    rig.job.on_saved(std::nullopt, rig.now);
+    CHECK(rig.job.snapshot().state == JobState::interrupted);
+}
+
+TEST_CASE("UPS interruption distinguishes a confirmed hold, missing controller, and deadline") {
+    JobHarness rig;
+    rig.start();
+    rig.job.interrupt_power(rig.now);
+    auto expected = core::PowerHold::unconfirmed;
+    SECTION("hold") {
+        rig.response(ControllerState::hold, false, 0);
+        expected = core::PowerHold::confirmed;
+    }
+    SECTION("connection loss") {
+        rig.job.on_controller(
+            machine::SessionChange{
+                kEpoch, machine::SessionState::disconnected, machine::SessionReason::io_error, {}},
+            rig.now);
+        expected = core::PowerHold::controller_unavailable;
+    }
+    SECTION("timeout with no response") {
+        rig.job.stop(rig.now);
+        rig.now += 2s;
+        rig.job.tick(rig.now);
+    }
+    const auto saved = std::get<core::JobRecord>(rig.actions.back());
+    CHECK(saved.snapshot.power_hold == expected);
+    CHECK(saved.terminal);
+    CHECK_FALSE(saved.resume_eligible);
+}
+
+TEST_CASE("A failing checkpoint write cannot suppress the power hold or terminal attempt") {
+    auto program = std::get<core::Program>(core::parse_program(kInput, kLineLimit));
+    JobHarness rig(std::move(program), 1s);
+    rig.start();
+    rig.line(1, LineResult::queued);
+    rig.line(1, LineResult::transmitted);
+    rig.line(2, LineResult::backpressure);
+    rig.now += 1s;
+    rig.job.tick(rig.now);
+    rig.line(1, LineResult::acknowledged);
+    rig.response(ControllerState::idle);
+    CHECK(std::get<core::JobRecord>(rig.actions.back()).resume_eligible);
+    rig.job.interrupt_power(rig.now);
+    rig.response(ControllerState::hold, false, 0);
+    rig.job.on_saved(core::Failure{"checkpoint write failed", {}}, rig.now);
+    const auto saved = std::get<core::JobRecord>(rig.actions.back());
+    CHECK(saved.snapshot.power_hold == core::PowerHold::confirmed);
+    CHECK(saved.snapshot.progress.completed == 1);
+    CHECK_FALSE(saved.resume_eligible);
+    CHECK(saved.snapshot.reason.find("Previous checkpoint publication failed") !=
+          std::string::npos);
+}
+
+TEST_CASE("The power interruption journal preserves the previous eligible checkpoint") {
+    JournalFixture fixture;
+    fixture.settings.retained_records = 1;
+    io::Journal journal(fixture.settings);
+    const auto prepared =
+        std::get<core::PreparedJob>(journal.prepare("power-cut", fixture.source, kLineLimit));
+    REQUIRE_FALSE(journal.append(checkpoint(1, 2)));
+    const core::JobRecord interrupted{
+        {JobState::interrupted, {2, 1, 1, 2}, "UPS power interruption", core::PowerHold::confirmed},
+        kEpoch,
+        {},
+        known_modes(),
+        false,
+        true};
+    REQUIRE_FALSE(journal.append(interrupted));
+    const auto run = std::get<io::JournalInspection>(journal.inspect(prepared.id));
+    REQUIRE(run.checkpoints.size() == 1);
+    CHECK(run.checkpoints.front().sequence == 1);
+    CHECK(run.status == "interrupted");
+    const auto metadata = read(prepared.staged.parent_path() / "job.json");
+    const auto terminal_path =
+        prepared.staged.parent_path() / metadata.at("latest_record").get<std::string>();
+    CHECK(read(terminal_path).at("power_hold") == "confirmed");
+}
+
 TEST_CASE("Journal stages the original file and scans backward through durable checkpoints") {
     JournalFixture fixture;
     fixture.settings.retained_records = 1;

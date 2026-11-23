@@ -14,6 +14,7 @@
 #include "sentinel/core/commands.hpp"
 #include "sentinel/io/journal.hpp"
 #include "sentinel/io/local_ipc.hpp"
+#include "sentinel/io/nut_monitor.hpp"
 #include "sentinel/machine/job.hpp"
 
 namespace sentinel::service {
@@ -127,6 +128,14 @@ class MachineService {
     [[nodiscard]] Json job_control(const Request& request, ClientId client);
     [[nodiscard]] Json abort_controller(const Request& request, ClientId client);
     [[nodiscard]] Json stop_before_run(const Request& request, ClientId client);
+    void start_power_monitor();
+    void on_power_sample(const core::Result<core::UpsReading>& reading);
+    void interrupt_for_power();
+    void publish_power(core::PowerEvent event);
+    void flush_power_journal();
+    void power_journal_error(std::string reason);
+    [[nodiscard]] Json power_snapshot() const;
+    [[nodiscard]] bool power_allows_motion() const;
     [[nodiscard]] bool fresh_status() const;
     [[nodiscard]] bool usable_controller() const;
     [[nodiscard]] core::PositionFrames frames() const;
@@ -135,6 +144,8 @@ class MachineService {
     core::MachineProfile profile_;
     io::JournalWorker writer_;
     io::JournalWorker reader_;
+    std::optional<io::JournalWorker> power_writer_;
+    std::optional<io::NutMonitor> monitor_;
     machine::ControllerSession session_;
     boost::asio::steady_timer timer_;
     std::string service_id_ = core::new_identifier();
@@ -165,6 +176,11 @@ class MachineService {
     std::size_t total_lines_ = 0;
     std::uint64_t staging_epoch_ = 0;
     Json last_snapshot_;
+    core::PowerStatus power_status_;
+    std::deque<core::PowerRecord> power_records_;
+    std::string power_run_;
+    std::string power_journal_error_;
+    bool power_writing_ = false;
     std::string control_operation_;
     Command job_control_ = Command::status;
     bool settings_pending_ = false;

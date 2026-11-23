@@ -101,9 +101,7 @@ returned snapshot and continue from `next_after`.
 ## Execution evidence
 
 `run` is operator intent. Sender checks controller readiness and reports
-alarms, rejected lines, disconnects, and timeouts. Until actual drive
-feedback becomes available, snapshots report `drive_power: "unknown"`
-and `physical_motion: "unverified"`. Job completion means the controller
+alarms, rejected lines, disconnects, and timeouts. Snapshots report `physical_motion: "unverified"`. Drive power is reported independently of controller state. See the [power contract](power.md) for UPS events and drive-power confidence. Job completion means the controller
 acknowledged the whole program and returned to Idle after the final reply,
 and the terminal journal record is durable. For an eligible checkpoint in
 this release, establish the machine reference with `home` and verify the

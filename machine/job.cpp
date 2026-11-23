@@ -61,6 +61,14 @@ void Job::advance(Clock::time_point now) {
         return;
     }
     const auto state = snapshot_.state;
+    if (state == JobState::power_interrupting) {
+        if (now >= operation_due_) {
+            finish_power(core::PowerHold::unconfirmed);
+        } else {
+            request_observation(now);
+        }
+        return;
+    }
     const bool confirming_control = state == JobState::hold_requested ||
                                     state == JobState::resuming ||
                                     (state == JobState::stopping && !abort_requested_);
@@ -80,14 +88,20 @@ void Job::advance(Clock::time_point now) {
         snapshot_.progress.accepted == program_.lines.size()) {
         snapshot_.state = JobState::draining;
     }
-    if (wants_observation() && !request_ && !saving_ && now >= next_poll_) {
+    if (wants_observation() && !saving_) {
+        request_observation(now);
+    }
+    offer_line();
+}
+
+void Job::request_observation(Clock::time_point now) {
+    if (!request_ && now >= next_poll_) {
         request_ = StatusRequestId{next_request_++};
         requested_at_ = now;
         next_poll_ = now + kStatusSpacing;
         observation_for_ = snapshot_.state;
         actions_(ObserveJob{*request_});
     }
-    offer_line();
 }
 
 bool Job::wants_observation() const {
@@ -114,6 +128,13 @@ void Job::offer_line() {
 
 void Job::on_controller(const SessionEvent& event, Clock::time_point now) {
     if (!active()) {
+        return;
+    }
+    if (snapshot_.state == JobState::power_interrupting) {
+        if (now < operation_due_) {
+            on_power_event(event);
+        }
+        advance(now);
         return;
     }
     if (const auto* line = std::get_if<LineEvent>(&event)) {
@@ -331,7 +352,7 @@ void Job::resume(Clock::time_point now) {
 }
 
 void Job::stop(Clock::time_point now) {
-    if (active()) {
+    if (active() && snapshot_.state != JobState::power_interrupting) {
         snapshot_.state = JobState::stopping;
         operation_due_ = now + kControlDeadline;
         actions_(RealtimeCommand::hold);
@@ -340,7 +361,7 @@ void Job::stop(Clock::time_point now) {
 }
 
 void Job::abort() {
-    if (active()) {
+    if (active() && snapshot_.state != JobState::power_interrupting) {
         snapshot_.state = JobState::stopping;
         abort_requested_ = true;
         request_.reset();
@@ -358,6 +379,9 @@ void Job::interrupt(JobState state, std::string reason, bool request_hold) {
 }
 
 void Job::finish(JobState state, std::string reason) {
+    if (snapshot_.power_hold && !power_checkpoint_error_.empty()) {
+        reason += ". Previous checkpoint publication failed: " + power_checkpoint_error_;
+    }
     snapshot_.reason = std::move(reason);
     snapshot_.state = JobState::finalizing;
     if (state != JobState::completed) {
@@ -387,12 +411,21 @@ void Job::on_saved(const std::optional<core::Failure>& failure, Clock::time_poin
     }
     const auto saved = std::exchange(saving_, std::nullopt);
     if (failure) {
+        if (saved && !saved->terminal &&
+            (snapshot_.state == JobState::power_interrupting || snapshot_.power_hold)) {
+            checkpoint_failed_during_power(*failure, now);
+            return;
+        }
         if (active()) {
             actions_(RealtimeCommand::hold);
         }
         deferred_.reset();
         snapshot_.state = JobState::failed;
-        snapshot_.reason = "journal publication failed: " + failure->detail;
+        if (snapshot_.power_hold) {
+            snapshot_.reason += ". Journal publication failed: " + failure->detail;
+        } else {
+            snapshot_.reason = "journal publication failed: " + failure->detail;
+        }
         return;
     }
     if (saved && saved->terminal) {
@@ -409,6 +442,17 @@ void Job::on_saved(const std::optional<core::Failure>& failure, Clock::time_poin
     advance(now);
 }
 
+void Job::checkpoint_failed_during_power(const core::Failure& failure, Clock::time_point now) {
+    power_checkpoint_error_ = failure.detail;
+    if (snapshot_.power_hold) {
+        const auto outcome = snapshot_.power_hold.value_or(core::PowerHold::unconfirmed);
+        deferred_.reset();
+        finish_power(outcome);
+    } else {
+        advance(now);
+    }
+}
+
 bool Job::active() const {
     if (!started_) {
         return false;
@@ -420,6 +464,7 @@ bool Job::active() const {
         case JobState::held:
         case JobState::resuming:
         case JobState::stopping:
+        case JobState::power_interrupting:
             return true;
         default:
             return false;

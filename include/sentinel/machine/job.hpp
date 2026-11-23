@@ -45,6 +45,7 @@ class Job {
     void tick(Clock::time_point now);
     void on_controller(const SessionEvent& event, Clock::time_point now);
     void on_saved(const std::optional<core::Failure>& failure, Clock::time_point now);
+    void interrupt_power(Clock::time_point now);
     void hold(Clock::time_point now);
     void resume(Clock::time_point now);
     void stop(Clock::time_point now);
@@ -55,6 +56,11 @@ class Job {
  private:
     void advance(Clock::time_point now);
     void offer_line();
+    void request_observation(Clock::time_point now);
+    void on_power_event(const SessionEvent& event);
+    void power_status(const StatusObservation& event);
+    void finish_power(core::PowerHold outcome);
+    void checkpoint_failed_during_power(const core::Failure& failure, Clock::time_point now);
     void on_line(const LineEvent& event);
     void on_status(const StatusObservation& event);
     void on_link(const SessionChange& event);
@@ -76,6 +82,7 @@ class Job {
     core::JobSnapshot snapshot_;
     core::ModalState modes_;
     core::PositionFrames position_;
+    std::string power_checkpoint_error_;
     std::optional<int> verified_work_system_;
     std::optional<std::size_t> offered_;
     std::optional<StatusRequestId> request_;

@@ -12,6 +12,8 @@
 #include <variant>
 #include <vector>
 
+#include "sentinel/core/power.hpp"
+
 namespace sentinel::core {
 
 struct Failure {
@@ -103,6 +105,7 @@ struct JobSettings {
     std::chrono::seconds checkpoint_interval{kDefaultCheckpointInterval};
     std::size_t retained_records = kDefaultRetention;
     std::size_t maximum_program_bytes = kDefaultProgramBytes;
+    std::optional<NutSettings> power;
 };
 
 struct PreparedJob {
@@ -120,6 +123,7 @@ enum class JobState : std::uint8_t {
     held,
     resuming,
     stopping,
+    power_interrupting,
     finalizing,
     completed,
     stopped,
@@ -140,6 +144,7 @@ struct JobSnapshot {
     JobState state = JobState::running;
     JobProgress progress;
     std::string reason;
+    std::optional<PowerHold> power_hold = std::nullopt;
 };
 
 struct JobRecord {

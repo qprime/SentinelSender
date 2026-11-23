@@ -57,7 +57,7 @@ The service exposes versioned command discovery and structured results over a pe
 
 Track UPS supply and battery state, monitor health, and confidence in drive power independently. A query timeout changes monitor health to unavailable and preserves the last observed supply state as historical. It does not manufacture a mains or critical reading. Report normal, warning, critical, and restored transitions with their cause and current health. Use bounded polling and validated profile thresholds. A live USB controller can report Idle while the drives are unpowered.
 
-On critical power, gate streaming and attempt a confirmed hold within a deadline. Record the outcome and publish a durable interruption record when storage is available. Use the last eligible checkpoint when no new completed boundary can be verified. A controller-specific retract or park requires all of the following.
+For the Pi-only UPS HAT, gate streaming at observed input loss and attempt a confirmed hold within a deadline. See the [power contract](power.md). Record the outcome and publish a durable interruption record when storage is available. Use the last eligible checkpoint when no new completed boundary can be verified. A controller-specific retract or park requires all of the following.
 
 - Confirmed safe stationary state, with queued job motion proven absent or isolated from the retract sequence by a validated controller capability.
 - Verified position, coordinate frame and modes, a clearance path inside validated limits, and sufficient drive power and remaining time.

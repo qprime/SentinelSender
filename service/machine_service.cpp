@@ -42,7 +42,8 @@ std::optional<core::Coordinates> normalize(const std::optional<machine::Reported
 bool job_controls_status(core::JobState state) {
     using core::JobState;
     return state == JobState::draining || state == JobState::hold_requested ||
-           state == JobState::resuming || state == JobState::stopping;
+           state == JobState::resuming || state == JobState::stopping ||
+           state == JobState::power_interrupting;
 }
 
 }  // namespace
@@ -56,10 +57,18 @@ MachineService::MachineService(boost::asio::io_context& loop, core::JobSettings 
       reader_(loop.get_executor(), settings_),
       session_(loop.get_executor(), std::move(stream),
                [this](const machine::SessionEvent& event) { on_event(event); }),
-      timer_(loop) {}
+      timer_(loop) {
+    if (settings_.power) {
+        power_writer_.emplace(loop.get_executor(), settings_);
+        monitor_.emplace(
+            loop.get_executor(), *settings_.power,
+            [this](const core::Result<core::UpsReading>& reading) { on_power_sample(reading); });
+    }
+}
 
 void MachineService::start() {
     session_.open();
+    start_power_monitor();
     timer_.expires_after(kTick);
     timer_.async_wait([this](boost::system::error_code error) {
         if (!error) {
@@ -71,7 +80,11 @@ void MachineService::start() {
 void MachineService::shutdown() {
     shutting_down_ = true;
     if (job_ && !terminal(job_->snapshot().state)) {
-        job_->stop(Clock::now());
+        if (power_status_.blocks_motion) {
+            job_->interrupt_power(Clock::now());
+        } else {
+            job_->stop(Clock::now());
+        }
     }
     if (controller_operation_ && controller_operation_->command == Command::jog) {
         cancel_jog();
@@ -196,6 +209,11 @@ Json MachineService::perform(const Request& request, ClientId client) {
             return cancel(request, client);
         default:
             break;
+    }
+    if (!power_allows_motion()) {
+        return response("rejected", power_status_.blocks_motion
+                                        ? "UPS power interruption blocks machine commands"
+                                        : "configured UPS monitor is unavailable");
     }
     if (shutting_down_ || job_ || controller_operation_ || settings_pending_) {
         return response("rejected", "the machine is busy or shutting down");
@@ -372,7 +390,8 @@ Json MachineService::snapshot() const {
         {"firmware", capabilities_.version},
         {"controller", std::move(observation)},
         {"alarm", alarm_ ? Json(*alarm_) : Json(nullptr)},
-        {"drive_power", "unknown"},
+        {"drive_power", power_status_.blocks_motion ? "at_risk" : "unknown"},
+        {"power", power_snapshot()},
         {"physical_motion", "unverified"},
         {"machine_reference", homed_},
         {"report_units",
@@ -388,11 +407,13 @@ Json MachineService::snapshot() const {
         {"job", nullptr}};
     if (job_) {
         const auto& job = job_->snapshot();
-        result["job"] = {{"run_id", run_operation_},
-                         {"state", core::job_status(job.state)},
-                         {"progress", progress_json(job.progress)},
-                         {"total_lines", total_lines_},
-                         {"reason", job.reason}};
+        result["job"] = {
+            {"run_id", run_operation_},
+            {"state", core::job_status(job.state)},
+            {"progress", progress_json(job.progress)},
+            {"total_lines", total_lines_},
+            {"reason", job.reason},
+            {"power_hold", job.power_hold ? Json(core::name(*job.power_hold)) : Json(nullptr)}};
     }
     return result;
 }

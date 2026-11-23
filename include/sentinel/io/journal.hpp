@@ -40,6 +40,9 @@ class Journal {
                                                           const std::filesystem::path& source,
                                                           std::size_t line_limit);
     [[nodiscard]] WriteResult append(const core::JobRecord& record);
+    [[nodiscard]] WriteResult append_power(const core::PowerRecord& record) const;
+    [[nodiscard]] core::Result<std::optional<core::PreviousOutage>> previous_outage(
+        std::string_view machine_id) const;
     [[nodiscard]] core::Result<JournalInspection> inspect(std::string_view run_id) const;
 
  private:
@@ -65,6 +68,7 @@ class JournalWorker {
  public:
     using PrepareHandler = std::function<void(core::Result<core::PreparedJob>)>;
     using WriteHandler = std::function<void(WriteResult)>;
+    using OutageHandler = std::function<void(core::Result<std::optional<core::PreviousOutage>>)>;
     using InspectHandler = std::function<void(core::Result<JournalInspection>)>;
 
     JournalWorker(const boost::asio::any_io_executor& callbacks, core::JobSettings settings);
@@ -78,6 +82,8 @@ class JournalWorker {
     [[nodiscard]] bool try_prepare(std::string run_id, std::filesystem::path source,
                                    std::size_t line_limit, PrepareHandler handler);
     [[nodiscard]] bool try_append(core::JobRecord record, WriteHandler handler);
+    [[nodiscard]] bool try_append_power(core::PowerRecord record, WriteHandler handler);
+    [[nodiscard]] bool try_previous_outage(std::string machine_id, OutageHandler handler);
     [[nodiscard]] bool try_inspect(std::string run_id, InspectHandler handler);
 
  private:
