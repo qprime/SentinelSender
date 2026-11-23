@@ -53,6 +53,7 @@ MachineService::MachineService(boost::asio::io_context& loop, core::JobSettings 
                                std::unique_ptr<machine::ByteStream> stream)
     : settings_(std::move(settings)),
       profile_(std::move(profile)),
+      recovery_(profile_),
       writer_(loop.get_executor(), settings_),
       reader_(loop.get_executor(), settings_),
       session_(loop.get_executor(), std::move(stream),
@@ -94,7 +95,9 @@ void MachineService::shutdown() {
 
 void MachineService::tick() {
     const auto now = Clock::now();
-    recovery_tick(now);
+    if (recovery_.active()) {
+        apply_recovery(recovery_.tick(recovery_evidence(now)));
+    }
     if (job_) {
         job_->tick(now);
         update_job();
@@ -214,7 +217,8 @@ Json MachineService::perform(const Request& request, ClientId client) {
                                         ? "UPS power interruption blocks machine commands"
                                         : "configured UPS monitor is unavailable");
     }
-    if (shutting_down_ || job_ || recovery_ || controller_operation_ || settings_pending_) {
+    if (shutting_down_ || job_ || recovery_.active() || controller_operation_ ||
+        settings_pending_) {
         return response("rejected", "the machine is busy or shutting down");
     }
     if (!usable_controller() || !fresh_status()) {
@@ -235,14 +239,13 @@ Json MachineService::perform(const Request& request, ClientId client) {
 }
 
 Json MachineService::stop_or_abort(const Request& request, ClientId client) {
-    if (recovery_) {
+    if (const auto recovery = recovery_.run()) {
         if (request.spec->command == Command::abort) {
             fail_recovery("operator aborted checkpoint recovery");
             return abort_controller(request, client);
         }
         auto result = accept(request, client);
-        const bool moving =
-            recovery_->may_have_moved && recovery_->phase != RecoveryPhase::at_clearance;
+        const bool moving = recovery->motion_uncertain;
         fail_recovery("operator stopped checkpoint recovery");
         finish(result.at("operation_id").get<std::string>(),
                moving ? Outcome::uncertain : Outcome::completed,
@@ -276,6 +279,8 @@ Json MachineService::accept(const Request& request, ClientId client) {
         result["run_id"] = op_id;
     } else if (!run_operation_.empty()) {
         result["run_id"] = run_operation_;
+    } else if (const auto recovery = recovery_.run()) {
+        result["run_id"] = recovery->run_id;
     }
     operation_requests_.emplace(op_id, request.id);
     requests_.emplace(request.id, Operation{request.arguments, request.spec->command, result,
@@ -429,11 +434,10 @@ Json MachineService::snapshot() const {
           {"verified", pos.verified}}},
         {"job", nullptr},
         {"recovery", nullptr}};
-    if (recovery_) {
-        result["recovery"] = {
-            {"plan_id", recovery_->plan_id},
-            {"run_id", recovery_->run_id},
-            {"awaiting_spindle_approval", recovery_->phase == RecoveryPhase::at_clearance}};
+    if (const auto recovery = recovery_.run()) {
+        result["recovery"] = {{"plan_id", recovery->plan_id},
+                              {"run_id", recovery->run_id},
+                              {"awaiting_spindle_approval", recovery->awaiting_spindle}};
     }
     if (job_) {
         const auto& job = job_->snapshot();
@@ -481,7 +485,11 @@ void MachineService::on_event(const machine::SessionEvent& event) {
             homing_enabled_ = observed->homing_enabled;
         }
     } else if (const auto* observed = std::get_if<machine::ModesObservation>(&event)) {
-        modes_ = observed->modes;
+        recovery_.modes(*observed);
+        if (observed->epoch == epoch_ && controller_operation_ &&
+            controller_operation_->command == Command::run) {
+            modes_ = observed->modes;
+        }
     } else if (const auto* capability = std::get_if<machine::CapabilityObservation>(&event)) {
         capabilities_ = capability->capabilities;
     }
@@ -513,7 +521,9 @@ void MachineService::on_status(const machine::StatusObservation& status) {
         status.request->value >= controller_operation_->proof_after) {
         consider_controller_result(status);
     }
-    recovery_status(status);
+    if (recovery_.active()) {
+        apply_recovery(recovery_.status(status, recovery_evidence(Clock::now())));
+    }
 }
 
 void MachineService::on_link(const machine::SessionChange& change) {
@@ -560,7 +570,7 @@ void MachineService::on_notice(const machine::SessionNotice& notice) {
     if (poll_ && notice.request && poll_->value == notice.request->value) {
         poll_.reset();
         if (notice.reason == machine::SessionReason::status_timeout) {
-            if (recovery_) {
+            if (recovery_.active()) {
                 fail_recovery("controller stopped returning correlated status during recovery");
             } else if (!controller_operation_ && !job_) {
                 session_.close();

@@ -11,6 +11,7 @@
 #include <boost/asio/steady_timer.hpp>
 #include <nlohmann/json.hpp>
 
+#include "recovery_workflow.hpp"
 #include "sentinel/core/commands.hpp"
 #include "sentinel/io/journal.hpp"
 #include "sentinel/io/local_ipc.hpp"
@@ -49,16 +50,6 @@ struct Operation {
     Clock::time_point submitted;
 };
 
-enum class Outcome : std::uint8_t {
-    completed,
-    failed,
-    unavailable,
-    uncertain,
-    interrupted,
-    cancelled,
-    stopped,
-    aborted
-};
 [[nodiscard]] std::string_view outcome_name(Outcome outcome);
 [[nodiscard]] Outcome job_outcome(core::JobState state);
 
@@ -81,48 +72,6 @@ struct ControllerOperation {
     std::optional<double> jog_target;
     std::string cancellation_id;
     bool jog_reply_settled = false;
-};
-
-enum class RecoveryPhase : std::uint8_t {
-    staging,
-    check_modes,
-    context,
-    raise,
-    traverse,
-    at_clearance,
-    save_approval,
-    spindle,
-    warmup,
-    approach,
-    restore,
-    closing
-};
-
-struct RecoverySetup {
-    std::string approval;
-    std::uint64_t revision = 0;
-    std::uint64_t epoch = 0;
-    core::Coordinates start;
-    core::ClearancePath path;
-};
-
-struct RecoveryPlan {
-    std::string id;
-    io::RecoveryCandidate candidate;
-    std::uint64_t home_after = 0;
-    std::optional<RecoverySetup> setup;
-};
-
-struct RecoveryExecution {
-    std::string run_id;
-    std::string active_operation;
-    std::string plan_id;
-    RecoveryPhase phase = RecoveryPhase::staging;
-    Clock::time_point deadline = Clock::time_point::max();
-    std::uint64_t proof_after = 0;
-    std::string failure;
-    bool journal_ready = false;
-    bool may_have_moved = false;
 };
 
 struct OffsetObservation {
@@ -178,25 +127,23 @@ class MachineService {
     [[nodiscard]] Json stop_before_run(const Request& request, ClientId client);
     [[nodiscard]] Json recovery_plan(const Request& request, ClientId client);
     [[nodiscard]] Json recovery_command(const Request& request, ClientId client);
-    [[nodiscard]] Json confirm_recovery_setup(const Request& request, ClientId client);
-    [[nodiscard]] Json begin_recovery(const Request& request, ClientId client);
-    [[nodiscard]] Json authorize_recovery_spindle(const Request& request, ClientId client);
-    [[nodiscard]] Json recovery_details(const RecoveryPlan& plan) const;
-    [[nodiscard]] core::PositionFrames recovery_frames() const;
+    [[nodiscard]] Json recovery_details() const;
+    [[nodiscard]] RecoveryEvidence recovery_evidence(Clock::time_point now) const;
+    [[nodiscard]] core::PositionFrames recovery_frames(Clock::time_point now) const;
     [[nodiscard]] bool recovery_ready() const;
-    [[nodiscard]] bool recovery_at(const core::Coordinates& target) const;
-    void recovery_prepared(core::Result<core::PreparedJob> result);
-    void recovery_spindle_saved(const io::WriteResult& failure);
-    void recovery_send(RecoveryPhase phase, machine::ControllerCommand command);
-    void recovery_move(RecoveryPhase phase, machine::RecoveryAxes axes,
-                       const core::Coordinates& point);
-    void recovery_line(const machine::LineEvent& line);
-    void verify_recovery_context(const RecoverySetup& setup, const core::ModalState& modes);
-    void recovery_status(const machine::StatusObservation& observed);
-    void recovery_tick(Clock::time_point now);
-    void recovery_start_job(const machine::StatusObservation& status);
+    [[nodiscard]] bool recovery_planning_allowed() const;
+    void apply_recovery(RecoveryActions actions);
+    void dispatch_recovery(AssessRecovery assessment);
+    void dispatch_recovery(StageRecovery stage);
+    void dispatch_recovery(SaveRecoverySpindle approval);
+    void dispatch_recovery(CloseRecovery close);
+    void dispatch_recovery(SendRecoveryCommand send);
+    void dispatch_recovery(PollRecovery poll);
+    void dispatch_recovery(InvalidateRecoveryReference invalidation);
+    void dispatch_recovery(StartRecoveryJob handoff);
+    void dispatch_recovery(RecoveryResult result);
+    [[nodiscard]] bool start_recovered_job(StartRecoveryJob handoff);
     void fail_recovery(std::string reason);
-    void finish_recovery_failure(const io::WriteResult& failure);
     void invalidate_reference();
     void start_power_monitor();
     void on_power_sample(const core::Result<core::UpsReading>& reading);
@@ -212,6 +159,7 @@ class MachineService {
 
     core::JobSettings settings_;
     core::MachineProfile profile_;
+    RecoveryWorkflow recovery_;
     io::JournalWorker writer_;
     io::JournalWorker reader_;
     std::optional<io::JournalWorker> power_writer_;
@@ -224,8 +172,6 @@ class MachineService {
     std::deque<Json> event_log_;
     std::optional<ControllerOperation> controller_operation_;
     std::optional<core::PreparedJob> prepared_;
-    std::optional<RecoveryPlan> recovery_plan_;
-    std::optional<RecoveryExecution> recovery_;
     std::optional<OffsetObservation> recovery_offset_;
     std::optional<machine::Job> job_;
     std::optional<core::SoftResume> job_soft_resume_;

@@ -514,7 +514,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
 
     void publish_command_readback(LineId line_id, const ControllerCommand& command) {
         if (std::holds_alternative<ReadModes>(command) && modes_) {
-            events_(ModesObservation{line_id, *modes_});
+            events_(ModesObservation{epoch_, line_id, *modes_});
         } else if (std::holds_alternative<ReadSettings>(command)) {
             events_(settings_);
         } else if (std::holds_alternative<Home>(command) ||

@@ -93,6 +93,7 @@ struct LineEvent {
 };
 
 struct ModesObservation {
+    std::uint64_t epoch = 0;
     LineId line{0};
     core::ModalState modes;
 };

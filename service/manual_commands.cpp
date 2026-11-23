@@ -237,7 +237,9 @@ Json MachineService::abort_controller(const Request& request, ClientId client) {
 }
 
 void MachineService::on_line(const machine::LineEvent& line) {
-    recovery_line(line);
+    if (recovery_.active()) {
+        apply_recovery(recovery_.line(line, machine::StatusRequestId{next_status_}, Clock::now()));
+    }
     if (line.line == machine::LineId{0} && line.result != LineResult::queued &&
         line.result != LineResult::transmitted) {
         settings_pending_ = false;

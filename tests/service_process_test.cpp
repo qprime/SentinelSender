@@ -920,6 +920,8 @@ TEST_CASE("Recovery rewinds to the next sendable line and waits for separate spi
     const auto replayed = recovery_request(*client, "recover-spindle", plan_id);
     INFO(replayed.dump());
     REQUIRE(replayed.at("outcome") == "completed");
+    CHECK(replayed.at("run_id") == positioned.at("run_id"));
+    CHECK(replayed.at("operation_id") != positioned.at("operation_id"));
     check_recovery_replay(*rig.controller);
     check_recovery_journal(rig, replayed, {setup.at("operation_id"), plan.at("file_hash"), staged});
 }
