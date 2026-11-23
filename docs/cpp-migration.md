@@ -62,7 +62,7 @@ The repository was cleaned before the C++ scaffold. The Python sender, its tests
 
 ## Contracts and compatibility
 
-The [execution contracts and acceptance matrix](contracts/execution.md) define state, verified positions, hold and stop outcomes, checkpoint eligibility, power interruption, and recovery. Use the [power contract](contracts/power.md) and [recovery workflow](contracts/recovery.md) for the implemented sequences.
+The [system invariants](invariants/README.md) define the state, position, and safety guarantees. The [architecture map](contracts/architecture.md) links to the implementation and focused contracts, including [UPS behavior](contracts/power.md) and [checkpoint recovery](contracts/recovery.md).
 
 The CNC Platform reader consumes `job.json` and numbered records. Sender preserves that interface in [journal schema version 1](contracts/journal.md#schema-version-1). The deployed reader and configuration remain part of #22 acceptance. The [command contract](contracts/commands.md) defines the local IPC interface and distinguishes acceptance from completion.
 
@@ -106,6 +106,7 @@ report with drive power off. Use them as the baseline for supervised acceptance.
 #22 will record supervised hardware evidence for connection, machine commands, a pen
 program, hold/resume, recovery with rewind, and soft resume. The native Pi suite will exercise the power-event workflow with simulated NUT and GRBL. Deployment leaves
 `[power]` unset while UPS hardware selection and commissioning are deferred.
+Record the tested firmware, toolchain, build revision, and observations in #22.
 Deployment also covers journal compatibility, installation, configuration
 migration, service startup, rollback artifacts, and updated agent and deployment
 guidance.

@@ -1,6 +1,6 @@
 # SentinelSender invariants
 
-Use the [numbered invariants](https://github.com/qprime/SentinelSender/blob/main/docs/invariants/README.md) and the [execution cases](https://github.com/qprime/SentinelSender/blob/main/docs/contracts/execution.md#acceptance-and-ownership) for the subsystem you are changing. The implementation must preserve these guarantees across the service, CLI, and Pi runtime.
+Use the [numbered invariants](https://github.com/qprime/SentinelSender/blob/main/docs/invariants/README.md) and the [test layout](https://github.com/qprime/SentinelSender/blob/main/docs/cpp-build.md#test-layout) for the subsystem you are changing. The implementation must preserve these guarantees across the service, CLI, and Pi runtime.
 
 | Area | Required behavior |
 | --- | --- |

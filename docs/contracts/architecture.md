@@ -45,7 +45,7 @@ The CLI builds requests and renders JSON, text or progress. The service validate
 
 ## Job execution
 
-`MachineService::run` stages the program and `start_program` hands it to `Job` once the controller is ready. The job engine decides which lines to offer, tracks transmitted, accepted and confirmed-completed progress, and emits actions for the service to carry out. Start at `Job::advance` for streaming and checkpoint timing, `Job::on_status` for hold and completion evidence, and `MachineService::on_job_action` for the handoff to the session or journal. [Job engine](../../machine/job.cpp) · [Service job commands](../../service/job_commands.cpp) · [Execution contract](execution.md)
+`MachineService::run` stages the program and `start_program` hands it to `Job` once the controller is ready. The job engine decides which lines to offer, tracks transmitted, accepted and confirmed-completed progress, and emits actions for the service to carry out. Start at `Job::advance` for streaming and checkpoint timing, `Job::on_status` for hold and completion evidence, and `MachineService::on_job_action` for the handoff to the session or journal. [Job engine](../../machine/job.cpp) · [Service job commands](../../service/job_commands.cpp) · [Job state invariants](../invariants/state_machine.md)
 
 ### A run from request to completion
 
@@ -102,4 +102,4 @@ The optional NUT monitor supplies UPS readings. The power policy evaluates those
 - Journal writes and NUT polling run outside the controller I/O path. Client display and event polling also stay outside that path.
 - Run IDs tie operations and journals together. Controller epochs distinguish current evidence from observations made before a reset or disconnect.
 
-Acceptance cases and safety requirements are maintained with the [execution contract](execution.md#acceptance-and-ownership) and [system invariants](../invariants/README.md).
+See the [system invariants](../invariants/README.md) for behavioral guarantees and [verification and deployment](../cpp-migration.md#verification-and-deployment) for test coverage and supervised Pi validation.

@@ -13,7 +13,7 @@
 - Read `policy/generation/index.md` before writing or changing C++. Use its routes to find the applicable standards and project context.
 - Read `policy/review/index.md` before reviewing a C++ change. Use the affected layer and invariant guidance to verify it.
 - Edit policy inputs under `.polc/`, then use the regeneration and check commands in `docs/cpp-migration.md` to update the generated files.
-- Keep detailed design and product documentation in their designated files.
+- When a change alters operator-visible behavior, a wire or journal format, a configuration setting, or a safety guarantee, update its owning contract or invariant in the same commit. Check the changed claims against the implementation and relevant tests, and verify any updated examples and links.
 - Use the [architecture map](docs/contracts/architecture.md) to find the implementation. If a change moves responsibility, changes a handoff, or renames a linked entry point, update the map in the same commit.
 - Do not execute physical machine motion or recovery tests without operator authorization.
 

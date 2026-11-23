@@ -105,12 +105,22 @@ returned snapshot and continue from `next_after`.
 ## Execution evidence
 
 `run` is operator intent. Sender checks controller readiness and reports
-alarms, rejected lines, disconnects, and timeouts. Snapshots report `physical_motion: "unverified"`. Drive power is reported independently of controller state. See the [power contract](power.md) for UPS events and drive-power confidence. Job completion requires an accepted program prefix covering every line, a fresh Idle after the final reply, and a durable terminal record. Checkpoint recovery inherits the selected checkpoint's completed prefix. For an eligible checkpoint in
-this release, establish the machine reference with `home` and verify the
-active work zero with `zero all` or with `zero x`, `zero y`, and `zero z` before running. The checkpoint also requires
-supported modal state and fresh coordinate evidence. The Genmitsu has reported Idle over USB with the drives off.
+alarms, rejected lines, disconnects, and timeouts. Snapshots report
+`physical_motion: "unverified"` and give [drive-power evidence](power.md) separately
+from controller state. The [completion invariant](../invariants/state_machine.md#sm-6-start_and_complete_require_evidence)
+defines the required controller and journal evidence.
+
+To qualify for a checkpoint, establish the machine reference with `home`
+and verify the active work zero with `zero all` or with `zero x`, `zero y`, and
+`zero z` before running. The checkpoint also requires supported modal state
+and fresh coordinate evidence.
 
 A service restart, controller reset, or a fault that invalidates position
-clears machine reference evidence. Jogging requires fresh evidence and
-checked bounds. A paused or unresolved queue remains gated. Graceful shutdown requests active job termination or jog cancellation and interrupts any recovery in progress. A power
-cut or abrupt process termination can leave the outcome unknown.
+clears machine reference evidence. Sender checks generated jog and recovery
+moves against a verified machine envelope. Streamed jobs rely on the
+controller's commissioned travel limits and the operator's verified setup.
+Check clearance around stock and clamps at the machine.
+
+A paused or unresolved queue remains gated. Graceful shutdown requests active
+job termination or jog cancellation and interrupts any recovery in progress.
+A power cut or abrupt process termination can leave the outcome unknown.

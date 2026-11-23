@@ -6,7 +6,7 @@
     "configuration": "SentinelSender",
     "adapter": null,
     "mode": "generation",
-    "overlay_fingerprint": "sha256:4a3f2860b2cc0b9957d8e0fbc09a35248106387ac034cca0064382239b3343f4",
+    "overlay_fingerprint": "sha256:0aed75c82ea08f5f15ddc5dfe57d319a1e3f14178668360db7a1674536c4f19f",
     "merge_decisions": [],
     "managed": true,
     "layout_version": 1

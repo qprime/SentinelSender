@@ -1,7 +1,8 @@
 # Job preparation and journals
 
 Job preparation reads the source once, strips comments and whitespace for the controller,
-and retains each command's physical source line. Sender stages the original bytes as
+and retains each command's 1-based physical source line. Blank and comment-only
+lines have source locations and no send index. Sender stages the original bytes as
 `program.nc` and hashes those bytes with SHA-256. The original path is informational.
 A run uses a new ID even when the same file runs twice. A run directory created by an
 interrupted preparation can be retained for diagnosis.
@@ -26,20 +27,22 @@ A machine profile requires a `[machine]` table with `id`, `name`, and `controlle
 - **Accepted** counts paired positive GRBL replies. A reply confirms admission and
   may arrive before the controller finishes motion.
 - **Completed** counts the accepted prefix confirmed by a fresh Idle observation in
-  the same controller epoch. After the last reply, the job waits for that observation
-  and the durable terminal record before reporting completion.
+  the same controller epoch. See the [completion invariant](../invariants/state_machine.md#sm-6-start_and_complete_require_evidence)
+  for the requirements to complete the run.
 - **Source line** identifies the last confirmed completed physical line. Zero means
   there is no confirmed prefix.
 
 A recovered run has a new ID and starts its counters at the selected checkpoint's completed prefix. Subsequent writes, replies, and completion advance those counters. The inherited prefix represents work established by the source run. The denominator and physical source-line mapping still cover the entire program.
 
 At a periodic checkpoint, Sender stops adding lines, drains the accepted prefix to
-Idle and saves it before offering more lines. A hold can be recorded once the
-controller confirms it. A held queue may include partially executed motion, so a hold
-record preserves the previous eligible boundary. A rejected line, alarm, loss of
-connection, or unconfirmed stop records the observed outcome and clears affected
-position evidence. An explicit abort is confirmed by a restart banner. A write
-failure prevents the job from claiming a saved boundary or successful completion.
+Idle and saves it before offering more lines. On a representative long cut, tune
+`checkpoint_seconds` to balance planner drains and the amount of work replayed after an
+interruption. A hold can be recorded once the controller confirms it. A held queue
+may include partially executed motion, so a hold record preserves the previous
+eligible boundary. A rejected line, alarm, loss of connection, or unconfirmed stop
+records the observed outcome and clears affected position evidence. An explicit
+abort is confirmed by a restart banner. A write failure prevents the job from
+claiming a saved boundary or successful completion.
 
 A recovery-eligible record includes a completed prefix, a verified work frame,
 sufficient modal state for the supported recovery subset, and the staged program hash.

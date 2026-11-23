@@ -1,6 +1,6 @@
 # GRBL controller session
 
-This is the controller-facing part of the [execution contract](execution.md) and [architecture](architecture.md#controller-connection). The machine layer owns framing and flow control. The I/O layer supplies a byte stream. One session serializes command decisions and owns one controller connection.
+One controller session owns GRBL communication, framing, and flow control. The I/O layer supplies its byte stream. See the [controller connection map](architecture.md#controller-connection).
 
 ## Connection and status
 
@@ -20,6 +20,7 @@ This is the controller-facing part of the [execution contract](execution.md) and
 ## Failure and reconnect
 
 - A transport deadline, error, EOF, or incomplete write faults the link. An observed reset ends the active epoch. Pending lines that began transmission report uncertainty, and lines waiting to be written report cancellation. Ignore callbacks that arrive from a previous connection.
+- An interruption such as a GRBL safety door report discards unsent program lines and queued cycle-start requests. Already-dispatched lines remain uncertain and keep their reply order. A new run requires reconciled controller state and fresh operator authorization. A normal operator hold retains queued input for a permitted resume of the same run.
 - A line reply deadline suspends program admission and keeps the affected line identities. Late replies are reported as late outcomes. Realtime status and hold remain available on the open link. A fresh connection establishes a new epoch and repeats discovery. Resume and any replay require the caller's decision.
 
 ## Verification

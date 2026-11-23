@@ -6,7 +6,7 @@ These invariants govern how positions are represented, compared, and transformed
 Keep machine position, work position, and work-coordinate offset distinct. Machine position is expressed in the controller's machine frame. A reported coordinate becomes suitable for use as a motion reference only after verification in the current epoch. Work position is machine position minus the effective work-coordinate offset.
 
 ## CO-2: COMPARISON_IN_WPOS
-Compare checkpoint and live positions in the same verified work coordinate frame. Per axis, WPos = MPos − WCO. A change to WCO changes WPos at fixed MPos. Reuse a cached offset only while the controller epoch and coordinate context still support it.
+Compare checkpoint and live positions in the same verified work coordinate frame. Per axis, WPos = MPos − WCO. A change to WCO changes WPos at fixed MPos. Reuse a cached offset only while the controller epoch and coordinate context still support it. Reset or an operation that can change the offset invalidates the transform until it is verified again.
 
 ## CO-3: EUCLIDEAN_DISTANCE
 Position drift is measured as 3D Euclidean distance: `sqrt(dx² + dy² + dz²)`. Per-axis comparison is insufficient — a machine can be within tolerance on each axis individually but outside tolerance in 3D space.
