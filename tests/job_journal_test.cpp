@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -93,11 +94,21 @@ struct JobHarness {
         return {kEpoch, sequence++, now, request, evidence, std::move(report)};
     }
 
-    void start() {
-        REQUIRE(job.start(
-            {status(ControllerState::idle, std::nullopt), machine::ControllerDialect::grbl_1_1,
-             core::Units::mm, known_modes(), StatusRequestId{100}, true, true, true},
-            now));
+    void start(bool offset = true) {
+        auto idle = status(ControllerState::idle, std::nullopt);
+        if (!offset) {
+            idle.report.work_offset.reset();
+        }
+        const machine::JobStart evidence{std::move(idle),
+                                         machine::ControllerDialect::grbl_1_1,
+                                         core::Units::mm,
+                                         known_modes(),
+                                         StatusRequestId{100},
+                                         true,
+                                         true,
+                                         true};
+        const auto started = job.start(evidence, now);
+        REQUIRE(started);
     }
 
     void line(std::size_t number, LineResult result) {
@@ -176,6 +187,136 @@ TEST_CASE("Unknown positions record progress and leave a checkpoint ineligible")
                      rig.now);
     CHECK(rig.job.snapshot().state == JobState::failed);
     CHECK(std::get<machine::RealtimeCommand>(rig.actions.back()) == machine::RealtimeCommand::hold);
+}
+
+auto frame_values(const std::optional<core::Coordinates>& frame) {
+    const auto point = frame.value_or(core::Coordinates{});
+    return std::tuple{frame.has_value(), point.x_mm, point.y_mm, point.z_mm, point.a};
+}
+
+void drain_first_line(JobHarness& rig) {
+    rig.line(1, LineResult::queued);
+    rig.line(1, LineResult::transmitted);
+    rig.line(2, LineResult::backpressure);
+    rig.now += 1s;
+    rig.job.tick(rig.now);
+    rig.line(1, LineResult::acknowledged);
+}
+
+void idle_without_offset(JobHarness& rig, bool position = true) {
+    const auto request = std::get<ObserveJob>(rig.actions.back()).request;
+    auto idle = rig.status(ControllerState::idle, request, position);
+    idle.report.work_offset.reset();
+    rig.job.on_controller(idle, rig.now);
+}
+
+void check_cached_checkpoint_frame(const core::JobRecord& saved, bool eligible) {
+    CHECK(saved.position.verified == eligible);
+    CHECK(saved.resume_eligible == eligible);
+    if (eligible) {
+        CHECK(frame_values(saved.position.offset) == std::tuple{true, 4, 2, 0, 30});
+        CHECK(frame_values(saved.position.work) == std::tuple{true, 1, 0, 0, 60});
+    }
+}
+
+TEST_CASE("Periodic checkpoints retain only correlated work offsets in the current context") {
+    auto program = std::get<core::Program>(core::parse_program(kInput, kLineLimit));
+    JobHarness rig(std::move(program), 1s);
+    rig.start(false);
+    drain_first_line(rig);
+    const auto request = std::get<ObserveJob>(rig.actions.back()).request;
+    auto running = rig.status(ControllerState::run, request);
+    bool eligible = false;
+    bool boundary_position = true;
+    SECTION("correlated offset before Idle") { eligible = true; }
+    SECTION("no offset") { running.report.work_offset.reset(); }
+    SECTION("unsolicited report") { running.request.reset(); }
+    SECTION("different request") { running.request = StatusRequestId{0}; }
+    SECTION("previous epoch") { running.epoch = kEpoch - 1; }
+    SECTION("old sequence") { running.sequence = 1; }
+    SECTION("before request") { running.observed_at = rig.now - 1ms; }
+    SECTION("missing boundary position") { boundary_position = false; }
+    rig.job.on_controller(running, rig.now);
+    CHECK(rig.job.snapshot().progress.completed == 0);
+    rig.now += kPollingDelay;
+    rig.job.tick(rig.now);
+    idle_without_offset(rig, boundary_position);
+    const auto saved = std::get<core::JobRecord>(rig.actions.back());
+    CHECK(saved.snapshot.progress.completed == 1);
+    check_cached_checkpoint_frame(saved, eligible);
+}
+
+TEST_CASE("A hold retains the offset without claiming a completed position") {
+    auto program = std::get<core::Program>(core::parse_program(kInput, kLineLimit));
+    JobHarness rig(std::move(program), 1s);
+    rig.start(false);
+    rig.line(1, LineResult::queued);
+    rig.line(1, LineResult::transmitted);
+    rig.line(2, LineResult::backpressure);
+    rig.job.hold(rig.now);
+    rig.response(ControllerState::hold, true, 0);
+    const auto held = std::get<core::JobRecord>(rig.actions.back());
+    CHECK_FALSE(held.position.machine);
+    CHECK_FALSE(held.position.work);
+    CHECK_FALSE(held.position.verified);
+    CHECK_FALSE(held.resume_eligible);
+    CHECK(held.snapshot.progress.completed == 0);
+    CHECK(frame_values(held.position.offset) == std::tuple{true, 4, 2, 0, 30});
+    rig.job.on_saved(std::nullopt, rig.now);
+    rig.now += kPollingDelay;
+    rig.job.resume(rig.now);
+    const auto request = std::get<ObserveJob>(rig.actions.back()).request;
+    auto running = rig.status(ControllerState::run, request);
+    running.report.work_offset.reset();
+    rig.job.on_controller(running, rig.now);
+    rig.job.on_saved(std::nullopt, rig.now);
+    rig.line(2, LineResult::backpressure);
+    rig.now += 1s;
+    rig.job.tick(rig.now);
+    rig.line(1, LineResult::acknowledged);
+    idle_without_offset(rig);
+    const auto saved = std::get<core::JobRecord>(rig.actions.back());
+    CHECK(saved.resume_eligible);
+    CHECK(frame_values(saved.position.work) == std::tuple{true, 1, 0, 0, 60});
+}
+
+TEST_CASE("An offset from a previous observation phase cannot establish a checkpoint frame") {
+    auto program = std::get<core::Program>(core::parse_program(kInput, kLineLimit));
+    JobHarness rig(std::move(program), 1s);
+    rig.start(false);
+    drain_first_line(rig);
+    const auto request = std::get<ObserveJob>(rig.actions.back()).request;
+    rig.job.hold(rig.now);
+    rig.job.on_controller(rig.status(ControllerState::run, request), rig.now);
+    rig.now += kPollingDelay;
+    rig.job.tick(rig.now);
+    const auto hold_request = std::get<ObserveJob>(rig.actions.back()).request;
+    auto held_status = rig.status(ControllerState::hold, hold_request);
+    held_status.report.substate = 0;
+    held_status.report.work_offset.reset();
+    rig.job.on_controller(held_status, rig.now);
+    const auto held = std::get<core::JobRecord>(rig.actions.back());
+    CHECK_FALSE(held.position.offset);
+    CHECK_FALSE(held.position.verified);
+    CHECK_FALSE(held.resume_eligible);
+}
+
+TEST_CASE("Changing away from the verified work system permanently invalidates the job setup") {
+    auto program = std::get<core::Program>(core::parse_program("G55\nG54\nG1X1\n", kLineLimit));
+    JobHarness rig(std::move(program), 1s);
+    rig.start();
+    rig.accept(1);
+    rig.line(2, LineResult::queued);
+    rig.line(2, LineResult::transmitted);
+    rig.line(3, LineResult::backpressure);
+    rig.now += 1s;
+    rig.job.tick(rig.now);
+    rig.line(2, LineResult::acknowledged);
+    rig.response(ControllerState::idle);
+    const auto saved = std::get<core::JobRecord>(rig.actions.back());
+    CHECK(saved.snapshot.progress.completed == 2);
+    CHECK_FALSE(saved.position.verified);
+    CHECK_FALSE(saved.resume_eligible);
 }
 
 TEST_CASE("Controller rejection, alarm, and unconfirmed completion produce distinct results") {

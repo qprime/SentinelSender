@@ -232,6 +232,7 @@ void Job::accept_line(LineId line_id) {
     const auto prior_work_system = modes_.work_system;
     core::apply_program_modes(modes_, program_.lines.at(snapshot_.progress.accepted).text);
     if (prior_work_system != modes_.work_system || !modes_.supported) {
+        setup_verified_ = false;
         position_.offset.reset();
     }
     ++snapshot_.progress.accepted;
@@ -256,6 +257,9 @@ void Job::on_status(const StatusObservation& event) {
     if (observation_for_ != snapshot_.state) {
         return;
     }
+    if (event.report.work_offset) {
+        position_.offset = normalize(event.report.work_offset, report_units_);
+    }
     if (snapshot_.state == JobState::draining && event.report.state == ControllerState::idle) {
         record_boundary(event);
     } else if (snapshot_.state == JobState::hold_requested ||
@@ -273,9 +277,6 @@ void Job::on_status(const StatusObservation& event) {
 void Job::record_boundary(const StatusObservation& event) {
     position_.machine = normalize(event.report.machine_position, report_units_);
     position_.work = normalize(event.report.work_position, report_units_);
-    if (event.report.work_offset) {
-        position_.offset = normalize(event.report.work_offset, report_units_);
-    }
     const auto verified = setup_verified_ && verified_work_system_ &&
                           modes_.work_system == verified_work_system_ &&
                           event.position == PositionEvidence::reported && modes_.supported;
@@ -311,7 +312,10 @@ void Job::record_hold(const StatusObservation& event) {
         finish(JobState::uncertain, "hold confirmed; queued motion cancellation unconfirmed");
     } else if (snapshot_.state == JobState::hold_requested && held) {
         snapshot_.state = JobState::held;
-        position_ = {};
+        position_ = {.machine = std::nullopt,
+                     .work = std::nullopt,
+                     .offset = position_.offset,
+                     .verified = false};
         auto held_record = record(JobState::held, false, false);
         held_record.snapshot.reason = "operator hold; buffered motion may be incomplete";
         save(std::move(held_record));

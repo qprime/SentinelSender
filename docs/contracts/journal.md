@@ -46,7 +46,7 @@ claiming a saved boundary or successful completion.
 
 A recovery-eligible record includes a completed prefix, a verified work frame,
 sufficient modal state for the supported recovery subset, and the staged program hash.
-Machine position, work position, and effective work offset are stored separately.
+Machine position, work position, and effective work offset are stored separately. GRBL may omit WCO from individual status reports. Within one verified coordinate context and controller epoch, the job retains normalized WCO from its own correlated observations, including Run while draining and confirmed hold. An offset cannot advance completed progress or establish a position by itself: checkpoint position still requires the fresh correlated Idle boundary. A hold clears machine/work position and verification while retaining the offset as descriptive data. An accepted work-system change or unsupported program command invalidates setup for the remainder of that run, even if a later command returns to the original work system. Unrequested, stale, wrong-epoch, and previous-phase observations cannot seed the job offset.
 Linear values use millimeters and feed uses millimeters per minute. Optional rotary
 values remain in controller units. An unknown or unsupported value can leave a
 record ineligible while ordinary streaming continues. Recovery verifies the staged SHA-256 while planning and again before controller action. The current execution engine
