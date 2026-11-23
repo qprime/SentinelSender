@@ -175,10 +175,8 @@ TEST_CASE("Settings discovery reads booleans with optional GD32 descriptions") {
     const auto settings = rig.last<SettingsObservation>();
     CHECK(settings.epoch == rig.last<StatusObservation>().epoch);
     CHECK(settings.line == LineId{1});
-    REQUIRE(settings.report_units);
-    CHECK(*settings.report_units == units);
-    REQUIRE(settings.homing_enabled);
-    CHECK(*settings.homing_enabled == homing);
+    CHECK(settings.report_units == units);
+    CHECK(settings.homing_enabled == homing);
 }
 
 TEST_CASE("Malformed settings leave reporting units and homing unknown") {
