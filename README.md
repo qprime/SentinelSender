@@ -35,6 +35,8 @@ On the Pi, the CLI and other programs connect directly to the local JSON API. Fr
 
 An acknowledgment confirms controller acceptance. Job completion requires a fresh Idle report after the final acknowledgment. Jogging requires current position evidence, a homed machine, and verified travel bounds.
 
+For component diagrams and code entry points, see the [architecture map](docs/contracts/architecture.md).
+
 ## Getting started
 
 Build the C++20 service and CLI, configure the serial device and journal location, then launch the service and check `sentinel-sender status`. For a remote terminal, use the account that runs the service. See [build and test](docs/cpp-build.md), [configuration](docs/contracts/journal.md#configuration), and the [command guide](docs/contracts/commands.md).

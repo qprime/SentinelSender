@@ -1,42 +1,105 @@
-# C++ architecture
+# SentinelSender architecture
 
-Architecture for [#15](https://github.com/qprime/SentinelSender/issues/15). The owner approved the unit breakdown. Detailed behavior and acceptance cases are in the [execution contracts](execution.md).
+One C++ service on a Raspberry Pi owns one machine connection. The CLI and other clients use the service's versioned JSON API over a Unix socket. Machine commands currently use GRBL 1.1 over USB serial.
 
-The service owns one machine and exposes a local interface used by a thin CLI. Raspberry Pi is the deployment target. These units define ownership inside those programs. Use ordinary C++ functions and types for internal calls and keep interchangeable interfaces at the boundaries that need them, such as the controller connection.
+```mermaid
+flowchart LR
+    Clients["CLI and local clients"] <-->|"JSON over Unix socket"| Service["Machine service"]
+    Service <-->|"Events and actions"| Job["Job engine"]
+    Service <-->|"Evidence and actions"| Recovery["Recovery workflow"]
+    Service <-->|"Staging and records"| Journal["Journal worker"]
+    Service <-->|"Commands and observations"| Session["Controller session"]
+    Session <-->|"USB serial"| Controller["GRBL controller"]
+    UPS["NUT UPS monitor"] -->|"Power readings"| Service
+```
 
-## Units and dependencies
+## Where do I change…?
 
-| Unit | Responsibility | Public interface | Direct inputs and dependencies |
-| --- | --- | --- | --- |
-| Controller session | Own one controller connection, parse replies, pair line responses, and manage connection epochs and realtime priority. | Open/close, discover capabilities, submit a line or realtime control, request an observation, and emit controller events. | An asynchronous byte stream and controller dialect rules. |
-| Machine configuration | Load and validate Sender settings, machine profile, limits, motion prerequisites, and power and recovery settings. | Load a validated TOML configuration with actionable errors. | TOML and platform-provided paths. |
-| Program and replay | Parse sendable lines, preserve physical source lines, track supported modal state, and compute replay feed changes. | Parse program bytes, apply modal state, and prepare the replay suffix. | Standard library and the defined G-code subset. |
-| Job engine | Track a run, sent and accepted lines, completed boundaries, and terminal outcomes. | Start a staged program, consume events and operator intents, and produce a run snapshot and requested actions. | Program, validated settings, and typed controller observations. |
-| Journal and staging | Stage and hash original program bytes, publish durable run and checkpoint records, and inspect recovery candidates. | Prepare a run, write a numbered record or power event, and verify a candidate against staged bytes. | Filesystem, SHA-256, versioned records, and the parser. |
-| Power monitor and policy | Read NUT and track UPS input, battery thresholds, and monitor health. | Emit UPS readings and evaluate power transitions and motion gating. | NUT and validated power settings. |
-| Recovery | Assess a staged program and checkpoint via the journal worker, calculate clearance and replay changes, and sequence approved controller actions in the service. | Plan, confirm setup, reposition, and authorize spindle preparation and replay. | Program, durable records, verified profile, and fresh controller evidence. |
-| Machine service | Arbitrate machine commands and execute job, power, and approved recovery actions in order. Own the local endpoint and publish results and events. | Discover capabilities and commands, submit and query requests, read snapshots, and poll sequenced events. | All units above, local IPC, and Pi installation settings. |
-| CLI and display | Translate operator inputs into service requests and present results or progress. | Local command-line arguments, exit status, JSON results, and human output. | The versioned service interface, shared with Sentinel Live. |
+| Behavior | Start here |
+| --- | --- |
+| CLI arguments, display, request fields or event format | [Clients and command interface](#clients-and-command-interface) |
+| Homing, jogging, work zero or motion admission | [Machine service](#machine-service) |
+| TOML settings, machine profiles or travel bounds | [Machine configuration](#machine-configuration) |
+| G-code parsing, line mapping or replay feed | [Program and replay](#program-and-replay) |
+| Streaming, hold, resume, completion or checkpoint timing | [Job execution](#job-execution) |
+| Reply pairing, receive window, realtime controls or reconnect | [Controller connection](#controller-connection) |
+| Staged files, checkpoint format or journal write failures | [Staging and journal](#staging-and-journal) |
+| Recovery approvals, clearance, spindle or rewind | [Checkpoint recovery](#checkpoint-recovery) |
+| UPS readings, thresholds or power interruption | [Power monitoring](#power-monitoring) |
 
-Shared record types carry run IDs, operation IDs, controller epochs, positions, progress, and results between units. The service is the composition root. Program, job, power policy, and recovery logic work on explicit inputs so their decisions can be tested without a controller or UPS.
+## Clients and command interface
+
+The CLI builds requests and renders JSON, text or progress. The service validates requests and publishes operation results, status and events. Use `cli::run` for operator-facing behavior, the command table in `core/commands.cpp` for arguments and capabilities, and `parse_request` for wire validation. [CLI](../../cli/cli.cpp) · [Command table](../../core/commands.cpp) · [Request parser](../../service/command_protocol.cpp) · [API contract](commands.md)
+
+## Machine service
+
+`serve` wires together configuration, the Unix socket, the controller transport and `MachineService`. The service serializes machine decisions, checks readiness, and routes requests to manual commands, job execution or recovery. Start at `MachineService::perform` for command admission, `on_event` for controller observations, and `manual` or `jog` for generated motion and its confirmation. [Service startup](../../service/serve.cpp) · [Dispatch and status](../../service/machine_service.cpp) · [Manual commands](../../service/manual_commands.cpp)
+
+## Machine configuration
+
+`load_job_settings` and `load_machine_profile` read and validate the TOML files. The service uses the profile and live controller evidence when deciding whether generated motion is allowed. [Configuration loader](../../io/job_config.cpp) · [Reference machine profiles](../../fixtures/machines/) · [Configuration contract](journal.md#configuration)
+
+## Program and replay
+
+`parse_program` validates sendable G-code and keeps its original source line numbers. `prepare_replay` uses the saved modal state and completed prefix to prepare the replay suffix, including reduced feed when soft resume is selected. [Program parser](../../core/program.cpp) · [Replay preparation](../../core/replay.cpp)
+
+## Job execution
+
+`MachineService::run` stages the program and `start_program` hands it to `Job` once the controller is ready. The job engine decides which lines to offer, tracks transmitted, accepted and confirmed-completed progress, and emits actions for the service to carry out. Start at `Job::advance` for streaming and checkpoint timing, `Job::on_status` for hold and completion evidence, and `MachineService::on_job_action` for the handoff to the session or journal. [Job engine](../../machine/job.cpp) · [Service job commands](../../service/job_commands.cpp) · [Execution contract](execution.md)
+
+### A run from request to completion
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Service
+    participant Journal as Journal worker
+    participant Job as Job engine
+    participant Session as Controller session
+    Client->>Service: Submit run
+    Service->>Journal: Stage and validate program
+    Journal-->>Service: Prepared job
+    Service->>Session: Read modes and request fresh Idle
+    Session-->>Service: Controller evidence
+    Service->>Job: Start program
+    loop Stream within the controller receive window
+        Job-->>Service: Offer program lines
+        Service->>Session: Submit lines
+        Session-->>Service: Ordered acknowledgments
+        Service->>Job: Deliver line results
+    end
+    Job-->>Service: Request status after final acknowledgment
+    Service->>Session: Request status
+    Session-->>Service: Fresh correlated Idle in the current epoch
+    Service->>Job: Deliver Idle evidence
+    Job-->>Service: Emit terminal record
+    Service->>Journal: Publish terminal record
+    Journal-->>Service: Publication succeeds
+    Client->>Service: Query operation
+    Service-->>Client: Completed
+```
 
 ## Controller connection
 
-The controller session takes an asynchronous byte stream with open, read, write, cancel, and close operations. The USB implementation owns the device path, baud rate, and serial settings. A later TCP implementation can own the network endpoint for a Raspberry Pi connected to the AltMill by Ethernet. Machine configuration selects one endpoint per session. [Sienci controller manual](https://resources.sienci.com/view/slb-manual/)
+`ControllerSession` owns one asynchronous `ByteStream`. It frames replies, detects the dialect, pairs responses with lines, accounts for the receive window, and prioritizes realtime controls. A reset or disconnect invalidates the connection epoch and leaves unresolved motion uncertain. The service reads settings and uses evidence from the current epoch. Start in `ControllerSession` for streaming or reconnect mechanics and in `MachineService::on_link` for the service response. USB serial implements the byte-stream boundary. A future TCP transport can implement the same interface. [Session](../../machine/controller_session.cpp) · [Protocol parser](../../machine/controller_protocol.cpp) · [Reconnect handling](../../service/machine_service.cpp) · [ByteStream](../../include/sentinel/machine/byte_stream.hpp) · [USB transport](../../io/usb_serial.cpp) · [Controller contract](controller.md)
 
-The session owns protocol framing across arbitrary read boundaries, dialect detection, pending lines, realtime ordering, and controller observations. A dropped link ends the epoch and is handled as uncertain execution for unresolved motion. A new connection requires fresh controller evidence before motion. The service keeps transport details within the session. Clients use the local command interface.
+## Staging and journal
 
-USB serial is implemented. The frame and session tests use a controllable byte stream, including split reads and disconnection. TCP and AltMill motion remain future work. See [#17](https://github.com/qprime/SentinelSender/issues/17).
+`Journal::prepare` stages and hashes the original program. `Journal::append` publishes checkpoint and terminal records, and `inspect` verifies records and staged bytes for readers such as recovery. `JournalWorker` runs filesystem work away from controller I/O. The CNC Platform can read the versioned journal. [Journal](../../io/journal.cpp) · [Journal worker](../../io/journal_worker.cpp) · [Journal contract](journal.md)
+
+## Checkpoint recovery
+
+`RecoveryWorkflow` sequences setup confirmation, positioning, spindle authorization and replay. It uses a verified journal checkpoint, the machine profile and fresh controller evidence. The service executes its actions and hands the prepared replay to the job engine. Start at `RecoveryWorkflow::approve` for prerequisites or `plan_clearance` for the generated path. [Recovery workflow](../../service/recovery_workflow.cpp) · [Service recovery commands](../../service/recovery_commands.cpp) · [Clearance planning](../../core/recovery.cpp) · [Recovery contract](recovery.md)
+
+## Power monitoring
+
+The optional NUT monitor supplies UPS readings. The power policy evaluates those readings and monitor health. When the policy blocks motion, `MachineService::on_power_sample` coordinates the response with the job engine and recovery workflow. [NUT monitor](../../io/nut_monitor.cpp) · [Power policy](../../machine/power_policy.cpp) · [Service power handling](../../service/power.cpp) · [Power contract](power.md)
 
 ## Ownership and concurrency
 
-- The service serializes machine decisions. The controller session is the only unit that reads from and writes to the controller. Clients, power handling, and recovery all go through those two owners.
-- The job engine emits stream actions. The service drives power interruption and each approved recovery step, rechecking live state before dispatch. The session enforces protocol order and byte limits.
-- Completion and checkpoint decisions use observations from the current controller epoch. Journal writes and NUT polling run outside the controller I/O path with bounded queues or deadlines. An interrupted durable write or timed-out NUT query must leave the controller responsive.
-- The versioned local command interface is available to Sentinel Live and other clients. Journal files are available to the CNC Platform. Run IDs and events provide context for consumers such as Sentinel Sensor. Client or display lag stays outside the motion path.
+- The machine service serializes decisions for one machine. The controller session owns controller reads and writes. Clients, recovery and power handling submit work through the service.
+- The job engine and recovery workflow emit actions. The service applies them, and the controller session enforces wire order and buffer limits.
+- Journal writes and NUT polling run outside the controller I/O path. Client display and event polling also stay outside that path.
+- Run IDs tie operations and journals together. Controller epochs distinguish current evidence from observations made before a reset or disconnect.
 
-## Related contracts
-
-- [Commands and local IPC](commands.md) covers service lifecycle, requests, and outcomes.
-- [Job preparation and journals](journal.md) documents staged files, progress, and the CNC Platform read interface.
-- [Power monitoring](power.md) and [checkpoint recovery](recovery.md) describe the operator and failure paths.
+Acceptance cases and safety requirements are maintained with the [execution contract](execution.md#acceptance-and-ownership) and [system invariants](../invariants/README.md).
