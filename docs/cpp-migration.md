@@ -1,55 +1,21 @@
 # SentinelSender C++ migration
 
-Track implementation in [#14](https://github.com/qprime/SentinelSender/issues/14). SentinelSender is being reimplemented in C++20. The repository cleanup is the first step.
+The software stages of the [C++20 migration](https://github.com/qprime/SentinelSender/issues/14) are complete on `main`. [#22](https://github.com/qprime/SentinelSender/issues/22) tracks target-Pi validation and deployment.
 
-## Product
+## Implementation status
 
-Implement a C++20 machine service and CLI for the Raspberry Pi with:
+- The service and CLI operate one GRBL 1.1 controller over USB serial. The session detects grblHAL for capability reporting. AltMill motion and Ethernet transport are future work.
+- The service provides machine commands, streaming, versioned job journals, and local IPC for status, operation results, and events.
+- Checkpoint recovery verifies staged bytes, supports rewind and reduced-feed re-entry, and requires separate approvals for setup, repositioning, and spindle preparation.
+- Optional NUT monitoring handles the Pi-only UPS topology by gating motion on input loss and attempting a bounded hold during a streamed job. Initial Pi deployment leaves `[power]` unset.
 
-- GRBL/grblHAL communication over USB serial, with capability reporting.
-- Job execution, machine commands, status, progress, alarms, and structured results.
-- Validated configuration, machine profiles, and durable execution journals.
-- C++ NUT/UPS monitoring and controlled power-event interruption.
-- C++ checkpoint recovery with file/position verification, operator approval,
-  supported retract/repositioning, spindle authorization, and warm-up.
-- C++ rewind to a verified checkpoint with its recorded state restored.
-- C++ reduced-feed soft resume and restoration of programmed feed.
-- Run identifiers and events for Sentinel Live and Sentinel Sensor.
-
-The deployed Sender service and CLI use C++. The policy compiler is a development tool.
-
-## Architecture
-
-```text
-CLI / Sentinel Live
-        |
-   local IPC
-        |
-C++ machine service
-        |
-commands / jobs / journal / power / recovery
-        |
-single-owner GRBL session
-        |
-USB serial controller
-```
-
-One asynchronous session owns controller reads and writes. Its decoder routes
-acknowledgments, status, alarms, and connection events. Storage and UPS queries
-run outside the controller I/O executor with bounded work and deadlines.
-The CLI and passive displays consume stable results and events. The first C++
-release uses USB serial. The [controller connection design](contracts/architecture.md#controller-connection) keeps device I/O behind an asynchronous byte stream so a later TCP connection to the AltMill can use the same session logic.
-
-Sender publishes run context for Sensor's data association. Sensor owns sensor
-adapters, acquisition, and forwarding.
-
-Review the [C++ architecture proposal](contracts/architecture.md) with the project owner before scaffolding. It defines the units, their responsibilities, public interfaces, and dependencies. Agree on each component’s scope as it comes up for implementation.
+See the [C++ architecture](contracts/architecture.md) for unit ownership, [build and test](cpp-build.md) for running from a checkout, and the [command guide](contracts/commands.md) for operation.
 
 ## Policy compiler adoption
 
-[#23](https://github.com/qprime/SentinelSender/issues/23) establishes the managed
+[#23](https://github.com/qprime/SentinelSender/issues/23) established the managed
 [cpp-policy-compiler workflow](https://github.com/qprime/cpp-policy-compiler/blob/50c974060401916ad8a3dacc658496fb2295f453/docs/adopting.md)
-before the C++ build scaffold. Sender uses the neutral adapter and C++20 / GCC /
+before the C++ build scaffold was added. Sender uses the neutral adapter and C++20 / GCC /
 application profile. The source revision and corpus are pinned. `polc` runs in
 development and CI.
 
@@ -66,7 +32,7 @@ build/polc-venv/bin/polc project check --root .
 
 The authored layer and invariant context lives under `.polc/`. Use `project
 build` after a context change to regenerate both projections. `project check`
-verifies the output without writing files. #16 adds that check to CI. The
+verifies the output without writing files. CI runs that check. The
 generated directories include the policy compiler's reference exemplars. Sender
 build targets and tests use the project source and test directories.
 
@@ -78,45 +44,27 @@ generated review guidance, compiler checks, and behavioral tests.
 
 ## Work sequence
 
-Start by removing the Python sender, its tests and package tooling, the Claude configuration, and the sample G-code. The simulator was already removed. Keep the README, this migration plan, the draft behavioral invariants, and the machine reference fixtures. The previous implementation is available in Git history.
+The repository was cleaned before the C++ scaffold. The Python sender, its tests and tooling, the simulator, and the sample programs are available in Git history. The design notes and machine reference fixtures were retained.
 
-Each implementation issue delivers its behavior, tests, and documentation.
-
-| Issue | Deliverable | Prerequisites |
+| Issue | Deliverable | Status |
 |---|---|---|
-| [#15](https://github.com/qprime/SentinelSender/issues/15) | Execution contracts, invariant mapping, and owner review of proposed C++ unit boundaries | Repository cleanup |
-| [#23](https://github.com/qprime/SentinelSender/issues/23) | Policy compiler adoption and generation/review artifacts | #15 |
-| [#16](https://github.com/qprime/SentinelSender/issues/16) | C++20 build, pinned dependencies, test harness, and CI | #15, #23 |
-| [#17](https://github.com/qprime/SentinelSender/issues/17) | Single-owner GRBL session over USB serial | #16 |
-| [#18](https://github.com/qprime/SentinelSender/issues/18) | Jobs, configuration, modal state, and durable journals | #17 |
-| [#19](https://github.com/qprime/SentinelSender/issues/19) | Machine service, command catalog, CLI, and events | #17, #18 |
-| [#20](https://github.com/qprime/SentinelSender/issues/20) | C++ UPS monitoring and power-event handling | #17, #18, #19 |
-| [#21](https://github.com/qprime/SentinelSender/issues/21) | C++ recovery, rewind, and soft resume | #18, #19, #20 |
-| [#22](https://github.com/qprime/SentinelSender/issues/22) | Native Pi validation and C++ deployment | #15–#21, #23 |
+| [#15](https://github.com/qprime/SentinelSender/issues/15) | Execution contracts, invariants, and approved C++ unit boundaries | Complete |
+| [#23](https://github.com/qprime/SentinelSender/issues/23) | Policy compiler adoption and generation/review artifacts | Complete |
+| [#16](https://github.com/qprime/SentinelSender/issues/16) | C++20 build, pinned dependencies, test harness, and CI | Complete |
+| [#17](https://github.com/qprime/SentinelSender/issues/17) | Single-owner GRBL session over USB serial | Complete |
+| [#18](https://github.com/qprime/SentinelSender/issues/18) | Jobs, configuration, modal state, and durable journals | Complete |
+| [#19](https://github.com/qprime/SentinelSender/issues/19) | Machine service, command catalog, CLI, and events | Complete |
+| [#20](https://github.com/qprime/SentinelSender/issues/20) | Pi-only UPS monitoring and power-event handling | Complete |
+| [#21](https://github.com/qprime/SentinelSender/issues/21) | Checkpoint recovery, rewind, and soft resume | Complete |
+| [#22](https://github.com/qprime/SentinelSender/issues/22) | Native Pi validation and C++ deployment | Open |
 
-Related work is completed by its owning stage:
-[#8](https://github.com/qprime/SentinelSender/issues/8) file identity and [#9](https://github.com/qprime/SentinelSender/issues/9) soft resume in #21;
-[#12](https://github.com/qprime/SentinelSender/issues/12) machine verbs in #19.
+[#21](https://github.com/qprime/SentinelSender/issues/21) also completed [#8](https://github.com/qprime/SentinelSender/issues/8) file identity and [#9](https://github.com/qprime/SentinelSender/issues/9) soft resume. [#19](https://github.com/qprime/SentinelSender/issues/19) completed [#12](https://github.com/qprime/SentinelSender/issues/12) machine commands.
 
 ## Contracts and compatibility
 
-The [execution contracts and acceptance matrix](contracts/execution.md) for [#15](https://github.com/qprime/SentinelSender/issues/15) define controller, connection, job, and position-validity
-states; accepted/completed progress; confirmed hold; stop/abort outcomes;
-recoverable boundaries; and coordinate semantics.
+The [execution contracts and acceptance matrix](contracts/execution.md) define state, verified positions, hold and stop outcomes, checkpoint eligibility, power interruption, and recovery. Use the [power contract](contracts/power.md) and [recovery workflow](contracts/recovery.md) for the implemented sequences.
 
-Power handling uses a controller/profile-specific plan based on confirmed hold,
-known queue state, valid position/modes, and durable checkpoint publication.
-Recovery planning produces an inspectable result before execution. Mode/offset
-restoration precedes generated motion; spindle start has separate operator
-authorization. Rewind restores the selected checkpoint's recorded context.
-Soft resume runs whole cutting blocks at reduced feed until the configured minimum distance is reached.
-
-The CNC Platform's
-[sentinel_journal.py](https://github.com/qprime/tennecnc-platform/blob/main/src/tennecnc/infra/sentinel_journal.py)
-reads `job.json` and numbered checkpoints. #18 delivers a tested compatible schema
-or explicit versioned projection, including identity, hash, progress, and status
-conventions. #19 documents CLI changes and distinguishes command submission from
-completion.
+The CNC Platform reader consumes `job.json` and numbered records. Sender preserves that interface in [journal schema version 1](contracts/journal.md#schema-version-1). The deployed reader and configuration remain part of #22 acceptance. The [command contract](contracts/commands.md) defines the local IPC interface and distinguishes acceptance from completion.
 
 ## Reference baseline
 
@@ -127,9 +75,9 @@ The audit identified the following behavior for the C++ contracts and tests:
 | Finding | Owning work |
 |---|---|
 | Independent response/status readers can consume each other's replies | #17 single-owner decoder |
-| Completion currently follows acknowledgment count | #18 fresh terminal-state verification |
+| Completion followed acknowledgment count | #18 fresh terminal-state verification |
 | Hold timeout can be reported as paused | #15/#17/#18 explicit observed outcomes |
-| Critical-power retract currently releases held queued work | #20 verified queue/state interruption plan |
+| Critical-power retract could release held queued work | #20 hold and interruption without generated movement |
 | Recovery helpers generate movement before mode restoration and combine spindle restoration | #21 ordered, operator-approved execution |
 | Progress and observed position can describe different execution boundaries | #15/#18 checkpoint eligibility |
 | Journal file publication lacks directory sync; latest replacement uses unlink/create | #18 durable publication and fault tests |
@@ -137,7 +85,7 @@ The audit identified the following behavior for the C++ contracts and tests:
 
 ## Verification and deployment
 
-#16 establishes reproducible CTest presets. Use three kinds of evidence:
+[CTest presets](cpp-build.md) cover calculation, simulated controller, service, and persistence cases. The development and sanitizer suites run on hosted Linux ARM64. Use three kinds of evidence.
 
 - **Calculations and boundaries.** Check unit conversion, coordinate offsets,
   travel and clearance checks, buffer byte counts, checkpoint and replay line selection,
@@ -153,11 +101,10 @@ The audit identified the following behavior for the C++ contracts and tests:
 
 The [Genmitsu lab notes](../README.md#genmitsu-lab-notes) record direct controller
 tests, including axis observations, a delayed arc acknowledgment, and an Idle
-report with drive power off. Use these as inputs to #15, #17, #19, and #20.
+report with drive power off. Use them as the baseline for supervised acceptance.
 
-#22 records supervised hardware evidence for connection, machine commands, a pen
-program, hold/resume, recovery with rewind, and soft resume. The native Pi suite
-covers the power-event workflow with simulated NUT and GRBL. Deployment leaves
+#22 will record supervised hardware evidence for connection, machine commands, a pen
+program, hold/resume, recovery with rewind, and soft resume. The native Pi suite will exercise the power-event workflow with simulated NUT and GRBL. Deployment leaves
 `[power]` unset while UPS hardware selection and commissioning are deferred.
 Deployment also covers journal compatibility, installation, configuration
 migration, service startup, rollback artifacts, and updated agent and deployment

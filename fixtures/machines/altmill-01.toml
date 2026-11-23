@@ -1,12 +1,13 @@
 # Vendor reference for a future AltMill 4x4 installation.
 # https://resources.sienci.com/view/am-about-your-altmill/
 # https://resources.sienci.com/view/am-mk2-first-movements/
-# https://resources.sienci.com/view/lb-gsender-settings/
+# https://resources.sienci.com/view/am-mk2-final-checks/
 #
 # Sienci lists a 1265 x 1251 x 174 mm cutting area for the 4x4 MK2.
 # The MK2 all-axis home cycle goes to upper Z, then to back-left XY.
-# Record the unit's USB device path, firmware, travel settings, and
-# actual coordinate bounds when an AltMill is commissioned.
+# Sender can identify grblHAL over serial. AltMill motion and Ethernet
+# are future work. Record firmware, travel settings, and signed coordinate
+# bounds when the actual machine is commissioned.
 
 [machine]
 id = "altmill-01"

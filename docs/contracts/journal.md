@@ -8,15 +8,17 @@ interrupted preparation can be retained for diagnosis.
 
 ## Configuration
 
-Sender settings are TOML. Paths resolve relative to the settings file. A `[job]` table
-requires `journal_root` and `machine_profile`. Optional settings are
-`checkpoint_seconds` (default 300, zero disables periodic checkpoints),
-`retained_records` (default 8), and `maximum_program_bytes` (default 512 MiB).
-A machine profile requires a `[machine]` table with `id`, `name`, and `controller`
-(`grbl` or `grblhal`). Serial `port` can be omitted until the machine is connected.
-`baud` defaults to 115200. The optional `[envelope]` uses signed machine coordinates
-in millimeters. Set `verified = true` only after checking the installed machine's
-homing and bounds. Both repository machine profiles are references.
+A minimal `sender.toml` at the checkout root can reference the Genmitsu lab profile.
+
+```toml
+[job]
+machine_profile = "fixtures/machines/genmitsu-4040.toml"
+journal_root = "build/jobs"
+```
+
+The `[job]` table requires both paths. Relative paths resolve from the settings file's directory. `checkpoint_seconds` defaults to 300 and accepts 0–86,400. Zero disables periodic checkpoints. `retained_records` defaults to 8 and accepts 1–10,000. `maximum_program_bytes` defaults to 512 MiB and must be positive.
+
+A machine profile requires a `[machine]` table with `id`, `name`, and `controller` (`grbl` or `grblhal`). The service needs an absolute serial `port`. `baud` defaults to 115200. Adjust the lab profile path for the actual device. The optional `[envelope]` gives signed machine-coordinate minima and maxima for XYZ in millimeters. Both checked-in profiles are references. Set `[envelope].verified = true` only after checking the installed machine's homing and bounds. See the [recovery profile settings](recovery.md#machine-profile) and the [optional NUT settings](power.md#configuration).
 
 ## Progress and recovery
 
@@ -28,6 +30,8 @@ homing and bounds. Both repository machine profiles are references.
   and the durable terminal record before reporting completion.
 - **Source line** identifies the last confirmed completed physical line. Zero means
   there is no confirmed prefix.
+
+A recovered run has a new ID and starts its counters at the selected checkpoint's completed prefix. Subsequent writes, replies, and completion advance those counters. The inherited prefix represents work established by the source run. The denominator and physical source-line mapping still cover the entire program.
 
 At a periodic checkpoint, Sender stops adding lines, drains the accepted prefix to
 Idle and saves it before offering more lines. A hold can be recorded once the
@@ -42,7 +46,7 @@ sufficient modal state for the supported recovery subset, and the staged program
 Machine position, work position, and effective work offset are stored separately.
 Linear values use millimeters and feed uses millimeters per minute. Optional rotary
 values remain in controller units. An unknown or unsupported value can leave a
-record ineligible while ordinary streaming continues. The current execution engine
+record ineligible while ordinary streaming continues. Recovery verifies the staged SHA-256 while planning and again before controller action. The current execution engine
 requires correlated observations to confirm completion. GRBL 1.1 has that session
 support. The grblHAL profile remains a reference pending dialect-specific confirmation.
 
@@ -53,12 +57,10 @@ Each run directory contains:
 - `job.json` with `schema_version`, `job_id`, `file_path`, `file_hash`
   (`sha256:<hex>`), `staged_program`, `total_lines` (sendable lines), `started_at`,
   `status`, `latest_record`, and `last_checkpoint` (latest eligible record).
-  The status uses `running`, `paused`, `completed`, `stopped`, `aborted`,
-  `interrupted`, `failed`, or `uncertain`.
+  The metadata status uses `running`, `paused`, `completed`, `stopped`, `aborted`, `interrupted`, `failed`, or `uncertain`. Recovered runs add a `recovery` object with `source_run`, `checkpoint`, `next_source_line`, `plan_id`, `setup_approval`, `reposition_approval`, `spindle_approval`, and `soft`. Spindle approval is null until written, then carries an operation ID and UTC timestamp. The soft settings carry the configured feed percentage and distance when selected.
 - `checkpoint_<sequence>.json` with a zero-padded decimal sequence. Each record has
   the schema, job ID, sequence, hash, UTC timestamp, controller epoch, event, status,
-  reason, three progress counters, physical source line, position, modes, eligibility,
-  and whether the record is terminal. Unknown optional values are JSON null.
+  reason, `transmitted_lines`, `line_number` (accepted), `completed_lines`, `source_line`, `position`, `modes`, `resume_eligible`, and `terminal`. The `power_hold` outcome is present for a UPS-interrupted streamed job. Unknown optional values are JSON null.
   Mode values are zero-based in the following order: mm/inch, absolute/incremental,
   rapid/linear/clockwise/counterclockwise, XY/ZX/YZ, and off/clockwise/counterclockwise.
 - `program.nc` with the original bytes.
@@ -67,7 +69,7 @@ The CNC Platform reader consumes `job.json` and the numbered records. For that
 reader, `line_number` is the accepted counter, `event = "pause"` indicates a
 confirmed operator hold, and `status = "completed"` emits completion. Sender's
 additional terminal states remain available in the journal. The current Platform
-adapter emits progress for those records. UTC timestamps use RFC 3339.
+adapter emits progress for those records. UTC timestamps use RFC 3339. See the [CNC Platform journal reader](https://github.com/qprime/tennecnc-platform/blob/main/src/tennecnc/infra/sentinel_journal.py).
 
 ## Filesystem guarantees
 

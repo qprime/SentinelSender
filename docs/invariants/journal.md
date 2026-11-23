@@ -1,6 +1,6 @@
 # Checkpoint Integrity Invariants (JN)
 
-These invariants govern the execution journal — the write-ahead log that enables crash recovery.
+These invariants govern the durable execution journal used to assess checkpoint recovery after an interruption.
 
 ## JN-1: ATOMIC_CHECKPOINT
 Publish a complete checkpoint using the durable write procedure in GA-4. Power loss during a write must preserve the previous valid checkpoint or expose the complete new one.

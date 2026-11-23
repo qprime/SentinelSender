@@ -12,7 +12,7 @@ Compare checkpoint and live positions in the same verified work coordinate frame
 Position drift is measured as 3D Euclidean distance: `sqrt(dx² + dy² + dz²)`. Per-axis comparison is insufficient — a machine can be within tolerance on each axis individually but outside tolerance in 3D space.
 
 ## CO-4: SAFE_Z_WORK_COORDINATES
-Safe Z height is specified in work coordinates, positive direction = above work zero (top of stock or spoilboard, depending on `z_reference` in machine profile). A safe Z of 10.0 means 10mm above work zero, regardless of where machine zero is.
+Recovery clearance is `[recovery].clearance_z_mm` in work coordinates, with positive Z above the work zero established by the operator. Convert it to machine coordinates with the verified work offset before checking the signed machine envelope. A clearance of 10 mm means 10 mm above work zero.
 
 ## CO-5: POSITION_PRECISION
 Preserve the controller's reported precision through normalization. Apply the configured tolerance to independently calculated values. Missing or stale axes remain unknown and cannot establish a verified reference.

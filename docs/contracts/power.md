@@ -1,6 +1,6 @@
 # UPS monitoring and power interruption
 
-The supported UPS configuration supplies only the Raspberry Pi. The CNC axis
+Sender's power policy is designed for a UPS that supplies only the Raspberry Pi. The CNC axis
 drives and spindle use their own mains power. GRBL may stay visible through the
 Pi's USB connection during an outage. A controller status report provides
 controller evidence and leaves physical power and motion unverified.
@@ -23,7 +23,7 @@ query_timeout_ms = 350
 # critical_charge_percent = 15
 ```
 
-The UPS name accepts letters, numbers, dots, underscores, and hyphens.
+The UPS name is required and accepts up to 64 letters, numbers, dots, underscores, and hyphens. The example shows defaults for the connection and polling fields.
 The address is a numeric IPv4 or IPv6 address. Poll and query values are in
 milliseconds and accept 50 through 60,000. The poll interval is measured
 after each query. Remaining-runtime thresholds accept 1 through 86,400
@@ -43,7 +43,7 @@ responsive to manual hold, stop, and abort.
   loss. If a run is staging, cancel it before transmission. During an active
   run, request hold and wait up to 1.5 seconds for a correlated status.
 - **Critical battery or forced shutdown.** Low battery or a configured
-  threshold raises an on-battery reading to critical. A forced shutdown
+  runtime or charge threshold raises an on-battery reading to critical. A forced shutdown
   also trips the motion gate while the UPS is still reporting mains.
 - **Interruption result.** Record `confirmed` for GRBL `Hold:0`,
   `idle_reported` for reported Idle, `controller_unavailable` for link loss
@@ -54,8 +54,7 @@ responsive to manual hold, stop, and abort.
   unresolved controller queue, and recovery follows the separate workflow.
 
 The Pi-only topology provides no drive energy for a controlled retract or
-park. The job response does not send spindle commands. A jog already in
-progress gets a realtime jog-cancel request. The monitor reports
+park. An interrupted streamed job issues a hold. Before checkpoint replay starts, input loss cancels the recovery attempt and requests a controller reset if a generated command could still be pending or the spindle could be running. An active jog gets a realtime jog-cancel request. An active home gets a hold request and an unverified outcome. The monitor reports
 `drive_power: "at_risk"` while input power may be lost and `"unknown"`
 otherwise. Pi shutdown belongs to NUT or the HAT's shutdown service.
 Sender handles controlled process termination and attempts to flush its
@@ -64,8 +63,7 @@ journal within the existing shutdown grace period.
 ## Evidence and durability
 
 Status and the versioned `power` service events include monitor health,
-the last UPS reading, whether new motion is allowed, power-event severity,
-and the affected run when applicable. On restart, the first live reading can report restoration
+the last UPS reading, whether the power gate allows new motion, power-event severity, and the affected run when applicable. On restart, the first live reading can report restoration
 after a recorded outage. A history of the last 128 power
 events is written atomically as `power-events.json` in the configured
 journal root. Job interruptions also use the normal terminal job record

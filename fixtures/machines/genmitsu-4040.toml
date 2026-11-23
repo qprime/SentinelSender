@@ -12,8 +12,9 @@ port = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
 baud = 115200
 
 # Reference extents in mm based on the configured travel magnitudes.
-# Read back X travel and verify homing and machine-coordinate bounds
-# on the lab unit before using these as motion limits.
+# Read back X travel and verify homing and signed machine-coordinate bounds
+# on the lab unit before marking this envelope verified. Configure work-Z
+# clearance and approach settings before enabling checkpoint recovery.
 [envelope]
 x_min = 0
 x_max = 400

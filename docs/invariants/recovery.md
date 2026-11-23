@@ -9,7 +9,7 @@ Require current readiness and an explicit operator request. Continuing a confirm
 Measure drift in a verified work frame with the configured tolerance. Excess drift requires setup verification and a revised plan before repositioning. Drift may include motion after the last checkpoint.
 
 ## RC-3: VERIFY_WORK_REFERENCE
-Require a fresh home for each checkpoint recovery. Restore or verify the selected work frame and applicable offsets against the current setup before comparing positions or moving. Verify Z with a trustworthy reference or operator check when needed.
+Require a fresh home and explicit operator confirmation that the original XYZ work zero was restored for each checkpoint recovery. Verify the live work offset against the saved offset and confirm the active work system before generated motion.
 
 ## RC-4: MOTION_CONTEXT_BEFORE_MOVE
 Establish verified offsets and an explicit known modal context before generated repositioning. Verify and apply the selected checkpoint's recorded modes and feed before replay. Spindle intent remains data until separately authorized.

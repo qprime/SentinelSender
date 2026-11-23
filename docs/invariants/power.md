@@ -12,7 +12,7 @@ For the Pi-only UPS, gate streaming when input power is lost and attempt a confi
 Use validated polling intervals and deadlines. Polling on battery can be faster. Keep monitoring work outside controller I/O so a stalled query cannot delay status or a hold.
 
 ## PW-4: CRITICAL_THRESHOLD
-Enter critical power state on validated low-battery evidence or the configured remaining-runtime threshold under the selected profile. The available time bounds the permitted intervention. Remaining runtime is an estimate, and low-battery urgency is separate from the immediate input-loss gate.
+Enter critical power state when the UPS reports off or forced shutdown, or when an on-battery reading reports low battery or reaches a configured runtime or charge threshold. The available time bounds the permitted intervention. Remaining runtime is an estimate, and low-battery urgency is separate from the immediate input-loss gate.
 
 ## PW-5: STATE_TRANSITIONS_LOGGED
 Record UPS transitions and monitor-health changes with evidence and active run identity where applicable. Keep interrupted-run evidence separate from checkpoint eligibility.

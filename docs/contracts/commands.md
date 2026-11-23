@@ -1,33 +1,36 @@
 # Machine service and command interface
 
-`sentinel-service` owns one GRBL controller, the active job, and the journal
-workers. Start it on the Pi with the [job settings](journal.md#configuration).
+`sentinel-service` owns the controller connection, the active job, and the journal workers. From the repository root, use the [development build](../cpp-build.md) and a [settings TOML file](journal.md#configuration). Run the service in one terminal and the CLI in another under the same account.
 
 ```sh
-sentinel-service --config sender.toml
-sentinel-sender status --json
-sentinel-sender discover --json
-sentinel-sender run ./panel.nc --json
-sentinel-sender run ./relief.nc --submit --json
-sentinel-sender operation OPERATION_ID --json
+build/dev/service/sentinel-service --config sender.toml
+```
+
+```sh
+build/dev/cli/sentinel-sender status --json
+build/dev/cli/sentinel-sender discover --json
+build/dev/cli/sentinel-sender run ./panel.nc --json
+build/dev/cli/sentinel-sender run ./relief.nc --submit --json
+build/dev/cli/sentinel-sender operation OPERATION_ID --json
 ```
 
 The default Unix socket is `/tmp/sentinel-sender-<uid>/control.sock`. Both
 programs accept `--socket` with the same absolute path. The parent directory
 must be owned by the service user and have mode `0700`. The socket has mode
-`0600`. Run the CLI and Sentinel Live under the service user's account. A
-lock prevents a second service from replacing an active service's socket.
+`0600`. Run local clients under the service user's account. A
+lock prevents a second service from replacing an active service's socket. The CLI examples use G-code files supplied by the operator.
 Only the machine service opens the configured serial device.
 
 ## Command catalog
 
 `discover` publishes the same versioned command names, argument names,
 preconditions, and result descriptions that the CLI uses. Operation
-acceptance is conditional on the current status and any required readback.
+acceptance depends on configuration, live state, and required readback. The current catalog sets `available: false` on recovery entries even on a configured machine. Use the recovery request result to determine eligibility.
 
 | Command | Inputs and confirmed result |
 | --- | --- |
-| `status` | Connection, epoch, current controller report, position evidence, startup settings, and active run progress. |
+| `discover` | Returns the command catalog and a current snapshot. |
+| `status` | Connection, epoch, controller report, reference and position evidence, UPS status, active recovery, and run progress. |
 | `operation ID` | Checks an accepted operation's current or terminal result. |
 | `events --after N` | Reads up to 16 ordered events and a current snapshot. |
 | `home` | Requires Idle or Alarm and configured homing. Completion requires the homing reply and fresh Idle with machine position. |
@@ -35,7 +38,7 @@ acceptance is conditional on the current status and any required readback.
 | `jog x DISTANCE --feed FEED` | Accepts x, y, or z in millimeters, and mm/min. Requires a homed machine with fresh position and verified signed bounds. One relative jog at a time. Default feed 300 mm/min, capped at 600 mm/min and 30 seconds of nominal travel. GRBL jogs preserve the job's modal state. |
 | `jog-cancel` | Cancels an active jog and checks a fresh Idle. A disconnect of the originating client requests the same cancellation. |
 | `zero [x\|y\|z\|all]` | Sets work zero in the active work coordinate system from Idle. Confirms selected work values by readback. |
-| `run FILE` | Uses a path on the Pi. The service stages the source, reads modal state, and proves fresh Idle before sending the first line. The explicit command authorizes the run. |
+| `run FILE` | Uses a path on the Pi. The service stages the source, queries modal state, and checks fresh Idle before sending the first line. The explicit command authorizes the run. |
 | `hold`, `resume` | Communicate with the active job. Hold succeeds on confirmed Hold:0. Resume requires the held run and current controller session. |
 | `stop`, `abort` | Stop asks for a controlled hold and reports uncertainty when the queue could still move. Abort resets GRBL and waits for its restart banner. |
 | `checkpoints RUN_ID` | Returns eligible checkpoints newest-first from the durable journal. Use `--before-sequence` for the next page. |
@@ -48,13 +51,11 @@ The CLI sends an absolute path for `run`. The source is copied and hashed
 before motion. The staged copy is the file used for execution and later
 inspection. Accepted jobs continue when clients disconnect. A jog keeps its
 connection open through completion. The CLI's `--submit` is available for
-operations that may outlive the client, including `run`. A jog needs its own live connection.
+operations that may outlive the client, including `run` and `recover-spindle`. A jog needs its own live connection.
 
 See [checkpoint recovery](recovery.md) for the operator sequence and machine settings.
 
-GRBL 1.1 is the initial operating dialect. Capability discovery reports
-grblHAL when it is detected. The AltMill needs dialect-specific confirmation
-before job and interactive motion commands are enabled.
+The service operates GRBL 1.1 over USB serial. Capability discovery also reports grblHAL. AltMill job execution and interactive motion remain future work.
 
 ## JSON and retry behavior
 
@@ -76,7 +77,7 @@ For a state-changing command or checkpoint inspection, include a distinct
 Responses include schema and service IDs, an `outcome`, and a reason when
 available. An accepted result includes an `operation_id` and starting
 snapshot. A job also has a durable `run_id`. Terminal replies include the
-final snapshot, duration, and applicable command details or journal records.
+final snapshot, duration, and applicable command details or journal records. For recovery, the `recover-plan` operation ID identifies the plan, the `recover` operation ID becomes the new durable run ID, and `recover-spindle` has its own operation ID and reports the replay outcome.
 The controller observation time is monotonic within the service instance.
 The same service, request ID, command, and arguments return the existing
 operation. Changing the command or arguments for an accepted request ID
@@ -94,27 +95,22 @@ operator command is required to start work.
 The default CLI waits for the result of an accepted operation. `--submit`
 returns the accepted result immediately. `--json` emits one JSON result on
 stdout. Controller errors, failed preconditions, and uncertain execution
-return a nonzero exit code. Human progress uses stderr and ends when the
-CLI stops waiting. Observers have their own connections and never direct the
+return a nonzero exit code. A waiting `run` without `--json` shows progress on stderr. Observers have their own connections and never direct the
 controller session.
 
 Events include `schema_version`, a sequence local to the service instance,
-`type`, and a stable `payload`. Payloads carry run and operation identity
-where applicable. On `gap: true` or a changed service ID, consume the
+`type`, and a stable `payload`. Clients poll `events` and keep the last cursor. Payloads carry run and operation identity where applicable. On `gap: true` or a changed service ID, consume the
 returned snapshot and continue from `next_after`.
 
 ## Execution evidence
 
 `run` is operator intent. Sender checks controller readiness and reports
-alarms, rejected lines, disconnects, and timeouts. Snapshots report `physical_motion: "unverified"`. Drive power is reported independently of controller state. See the [power contract](power.md) for UPS events and drive-power confidence. Job completion means the controller
-acknowledged the whole program and returned to Idle after the final reply,
-and the terminal journal record is durable. For an eligible checkpoint in
+alarms, rejected lines, disconnects, and timeouts. Snapshots report `physical_motion: "unverified"`. Drive power is reported independently of controller state. See the [power contract](power.md) for UPS events and drive-power confidence. Job completion requires an accepted program prefix covering every line, a fresh Idle after the final reply, and a durable terminal record. Checkpoint recovery inherits the selected checkpoint's completed prefix. For an eligible checkpoint in
 this release, establish the machine reference with `home` and verify the
-active work zero with `zero all` before running. The checkpoint also requires
+active work zero with `zero all` or with `zero x`, `zero y`, and `zero z` before running. The checkpoint also requires
 supported modal state and fresh coordinate evidence. The Genmitsu has reported Idle over USB with the drives off.
 
 A service restart, controller reset, or a fault that invalidates position
 clears machine reference evidence. Jogging requires fresh evidence and
-checked bounds. A paused or unresolved queue remains gated. Shutdown
-requests a controlled stop or jog cancellation before closing. A power
+checked bounds. A paused or unresolved queue remains gated. Graceful shutdown requests active job termination or jog cancellation and interrupts any recovery in progress. A power
 cut or abrupt process termination can leave the outcome unknown.
