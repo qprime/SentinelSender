@@ -50,9 +50,13 @@ void MachineService::on_power_sample(const core::Result<core::UpsReading>& readi
 }
 
 void MachineService::interrupt_for_power() {
-    homed_ = false;
-    zero_verified_ = false;
+    invalidate_reference();
     power_run_ = run_operation_;
+    if (recovery_) {
+        power_run_ = recovery_->run_id;
+        fail_recovery("UPS power interruption cancelled checkpoint recovery");
+        return;
+    }
     if (job_) {
         needs_reset_ = true;
         job_->interrupt_power(Clock::now());

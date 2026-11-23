@@ -21,6 +21,7 @@ struct JobStart {
     bool session_ready = false;
     bool operator_requested = false;
     bool setup_verified = false;
+    std::size_t replay_prefix = 0;
 };
 
 struct SendJobLine {

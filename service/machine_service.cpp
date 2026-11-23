@@ -79,6 +79,7 @@ void MachineService::start() {
 
 void MachineService::shutdown() {
     shutting_down_ = true;
+    fail_recovery("service shut down during recovery");
     if (job_ && !terminal(job_->snapshot().state)) {
         if (power_status_.blocks_motion) {
             job_->interrupt_power(Clock::now());
@@ -93,6 +94,7 @@ void MachineService::shutdown() {
 
 void MachineService::tick() {
     const auto now = Clock::now();
+    recovery_tick(now);
     if (job_) {
         job_->tick(now);
         update_job();
@@ -190,21 +192,18 @@ Json MachineService::perform(const Request& request, ClientId client) {
             return events(request.arguments);
         case Command::checkpoints:
             return inspect(request, client);
-        case Command::recover:
         case Command::recover_plan:
-            return response("unavailable", "recovery execution and planning arrive in issue #21");
+            return recovery_plan(request, client);
+        case Command::recover_setup:
+        case Command::recover:
+        case Command::recover_spindle:
+            return recovery_command(request, client);
         case Command::hold:
         case Command::resume:
             return job_control(request, client);
         case Command::stop:
         case Command::abort:
-            if (controller_operation_ && controller_operation_->command == Command::run) {
-                return stop_before_run(request, client);
-            }
-            if (request.spec->command == Command::abort && !job_) {
-                return abort_controller(request, client);
-            }
-            return job_control(request, client);
+            return stop_or_abort(request, client);
         case Command::jog_cancel:
             return cancel(request, client);
         default:
@@ -215,7 +214,7 @@ Json MachineService::perform(const Request& request, ClientId client) {
                                         ? "UPS power interruption blocks machine commands"
                                         : "configured UPS monitor is unavailable");
     }
-    if (shutting_down_ || job_ || controller_operation_ || settings_pending_) {
+    if (shutting_down_ || job_ || recovery_ || controller_operation_ || settings_pending_) {
         return response("rejected", "the machine is busy or shutting down");
     }
     if (!usable_controller() || !fresh_status()) {
@@ -235,6 +234,30 @@ Json MachineService::perform(const Request& request, ClientId client) {
     }
 }
 
+Json MachineService::stop_or_abort(const Request& request, ClientId client) {
+    if (recovery_) {
+        if (request.spec->command == Command::abort) {
+            fail_recovery("operator aborted checkpoint recovery");
+            return abort_controller(request, client);
+        }
+        auto result = accept(request, client);
+        const bool moving =
+            recovery_->may_have_moved && recovery_->phase != RecoveryPhase::at_clearance;
+        fail_recovery("operator stopped checkpoint recovery");
+        finish(result.at("operation_id").get<std::string>(),
+               moving ? Outcome::uncertain : Outcome::completed,
+               moving ? "reset requested; verify controller state" : "checkpoint replay inhibited");
+        return requests_.at(request.id).result;
+    }
+    if (controller_operation_ && controller_operation_->command == Command::run) {
+        return stop_before_run(request, client);
+    }
+    if (request.spec->command == Command::abort && !job_) {
+        return abort_controller(request, client);
+    }
+    return job_control(request, client);
+}
+
 Json MachineService::response(std::string_view outcome, std::string_view reason) const {
     return {{"schema_version", core::kCommandSchema},
             {"service_id", service_id_},
@@ -249,7 +272,7 @@ Json MachineService::accept(const Request& request, ClientId client) {
     result["request_id"] = request.id;
     result["command"] = request.spec->name;
     result["state_before"] = snapshot();
-    if (request.spec->command == Command::run) {
+    if (request.spec->command == Command::run || request.spec->command == Command::recover) {
         result["run_id"] = op_id;
     } else if (!run_operation_.empty()) {
         result["run_id"] = run_operation_;
@@ -404,7 +427,14 @@ Json MachineService::snapshot() const {
           {"work", position_json(pos.work)},
           {"offset", position_json(pos.offset)},
           {"verified", pos.verified}}},
-        {"job", nullptr}};
+        {"job", nullptr},
+        {"recovery", nullptr}};
+    if (recovery_) {
+        result["recovery"] = {
+            {"plan_id", recovery_->plan_id},
+            {"run_id", recovery_->run_id},
+            {"awaiting_spindle_approval", recovery_->phase == RecoveryPhase::at_clearance}};
+    }
     if (job_) {
         const auto& job = job_->snapshot();
         result["job"] = {
@@ -413,6 +443,10 @@ Json MachineService::snapshot() const {
             {"progress", progress_json(job.progress)},
             {"total_lines", total_lines_},
             {"reason", job.reason},
+            {"soft_resume", job_soft_resume_
+                                ? Json{{"feed_percent", job_soft_resume_->feed_percent},
+                                       {"distance_mm", job_soft_resume_->distance_mm}}
+                                : Json(nullptr)},
             {"power_hold", job.power_hold ? Json(core::name(*job.power_hold)) : Json(nullptr)}};
     }
     return result;
@@ -464,8 +498,13 @@ void MachineService::on_status(const machine::StatusObservation& status) {
     }
     const auto state = status.report.state;
     if (state == ControllerState::alarm || state == ControllerState::door) {
-        homed_ = false;
-        zero_verified_ = false;
+        invalidate_reference();
+        fail_recovery("controller alarm or open door during recovery");
+    } else if (!job_ && report_units_ && status.request &&
+               (!controller_operation_ || controller_operation_->command == Command::jog)) {
+        if (const auto offset = normalize(status.report.work_offset, *report_units_)) {
+            recovery_offset_ = OffsetObservation{*offset, status.observed_at};
+        }
     }
     if (state == ControllerState::idle) {
         alarm_.reset();
@@ -474,6 +513,7 @@ void MachineService::on_status(const machine::StatusObservation& status) {
         status.request->value >= controller_operation_->proof_after) {
         consider_controller_result(status);
     }
+    recovery_status(status);
 }
 
 void MachineService::on_link(const machine::SessionChange& change) {
@@ -489,8 +529,12 @@ void MachineService::on_link(const machine::SessionChange& change) {
         change.state != SessionState::probing) {
         return;
     }
-    homed_ = false;
-    zero_verified_ = false;
+    if (recovery_reset_requested_ && change.reason == machine::SessionReason::controller_reset) {
+        needs_reset_ = false;
+    }
+    recovery_reset_requested_ = false;
+    invalidate_reference();
+    fail_recovery("controller connection changed during recovery");
     status_.reset();
     poll_.reset();
     report_units_.reset();
@@ -515,17 +559,20 @@ void MachineService::on_link(const machine::SessionChange& change) {
 void MachineService::on_notice(const machine::SessionNotice& notice) {
     if (poll_ && notice.request && poll_->value == notice.request->value) {
         poll_.reset();
-        if (notice.reason == machine::SessionReason::status_timeout && !controller_operation_ &&
-            !job_) {
-            session_.close();
+        if (notice.reason == machine::SessionReason::status_timeout) {
+            if (recovery_) {
+                fail_recovery("controller stopped returning correlated status during recovery");
+            } else if (!controller_operation_ && !job_) {
+                session_.close();
+            }
         }
     }
 }
 
 void MachineService::on_alarm(const machine::Alarm& alarm) {
     alarm_ = alarm.code;
-    homed_ = false;
-    zero_verified_ = false;
+    invalidate_reference();
+    fail_recovery("controller alarm " + std::to_string(alarm.code));
     if (controller_operation_ && controller_operation_->command != Command::run &&
         controller_operation_->phase != Phase::resetting) {
         needs_reset_ = true;

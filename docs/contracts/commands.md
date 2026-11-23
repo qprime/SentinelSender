@@ -39,13 +39,18 @@ acceptance is conditional on the current status and any required readback.
 | `hold`, `resume` | Communicate with the active job. Hold succeeds on confirmed Hold:0. Resume requires the held run and current controller session. |
 | `stop`, `abort` | Stop asks for a controlled hold and reports uncertainty when the queue could still move. Abort resets GRBL and waits for its restart banner. |
 | `checkpoints RUN_ID` | Returns eligible checkpoints newest-first from the durable journal. Use `--before-sequence` for the next page. |
-| `recover-plan RUN_ID`, `recover PLAN_ID` | Discoverable as unavailable until the recovery workflow in #21. |
+| `recover-plan RUN_ID` | Verify the staged program and select the newest eligible checkpoint. Use `--checkpoint SEQUENCE` to rewind farther and `--soft` for reduced-feed re-entry. |
+| `recover-setup PLAN_ID` | Confirm fresh homing and manual restoration of the original XYZ work zero. Returns the planned clearance path. |
+| `recover PLAN_ID` | Authorize repositioning to clearance with the spindle off. |
+| `recover-spindle PLAN_ID` | Separately authorize spindle preparation, controlled approach, and replay. |
 
 The CLI sends an absolute path for `run`. The source is copied and hashed
 before motion. The staged copy is the file used for execution and later
 inspection. Accepted jobs continue when clients disconnect. A jog keeps its
 connection open through completion. The CLI's `--submit` is available for
 operations that may outlive the client, including `run`. A jog needs its own live connection.
+
+See [checkpoint recovery](recovery.md) for the operator sequence and machine settings.
 
 GRBL 1.1 is the initial operating dialect. Capability discovery reports
 grblHAL when it is detected. The AltMill needs dialect-specific confirmation

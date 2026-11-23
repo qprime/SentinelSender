@@ -74,8 +74,12 @@ bool valid_arguments(Command command, const Json& args) {
             return args.empty() ||
                    (args.size() == 1 && args.contains("after") && optional_count(args, "after"));
         case Command::recover_plan:
-            return args.size() == 1 && valid_id(args, "run_id");
+            return valid_id(args, "run_id") && optional_count(args, "checkpoint") &&
+                   (!args.contains("soft") || args.at("soft").is_boolean()) &&
+                   args.size() == 1U + args.count("checkpoint") + args.count("soft");
+        case Command::recover_setup:
         case Command::recover:
+        case Command::recover_spindle:
             return args.size() == 1 && valid_id(args, "plan_id");
         case Command::checkpoints:
             return valid_id(args, "run_id") &&

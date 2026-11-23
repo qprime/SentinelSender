@@ -25,6 +25,7 @@ constexpr int kInches = 20;
 constexpr int kMillimeters = 21;
 constexpr int kAbsolute = 90;
 constexpr int kIncremental = 91;
+constexpr int kCancelCutterCompensation = 40;
 constexpr int kFeedPerMinute = 94;
 
 bool valid_program_byte(char byte) {
@@ -93,6 +94,8 @@ bool apply_g_code(ModalState& modes, std::string_view code) {
         return false;
     }
     switch (number) {
+        case kCancelCutterCompensation:
+            break;
         case kRapid:
             modes.motion = MotionMode::rapid;
             break;
@@ -146,7 +149,7 @@ bool apply_m_code(ModalState& state, std::string_view code) {
         state.spindle = Spindle::counterclockwise;
     } else if (code == "5" || code == "05") {
         state.spindle = Spindle::off;
-    } else {
+    } else if (code != "9" && code != "09") {
         return false;
     }
     return true;

@@ -161,6 +161,47 @@ core::Result<core::JobSettings> load_job_settings(const std::filesystem::path& p
     }
 }
 
+namespace {
+
+core::RecoverySettings read_recovery(const toml::table& table) {
+    constexpr auto kMaximumWarmup = std::chrono::minutes{10};
+    constexpr auto kMinimumFeed = 0.001;
+    constexpr auto kMaximumFeed = 100'000.0;
+    constexpr auto kMinimumTolerance = 0.001;
+    constexpr auto kMaximumTolerance = 1.0;
+    constexpr auto kMaximumPercent = 100.0;
+    core::RecoverySettings settings;
+    settings.clearance_z_mm = require_bound(table, "clearance_z_mm");
+    settings.traverse_feed_mm_per_min = require_bound(table, "traverse_feed_mm_per_min");
+    settings.approach_feed_mm_per_min = require_bound(table, "approach_feed_mm_per_min");
+    settings.tolerance_mm = require_bound(table, "tolerance_mm");
+    settings.spindle_warmup =
+        std::chrono::milliseconds{get_or<std::int64_t>(table, "spindle_warmup_ms", -1)};
+    if (settings.traverse_feed_mm_per_min < kMinimumFeed ||
+        settings.traverse_feed_mm_per_min > kMaximumFeed ||
+        settings.approach_feed_mm_per_min < kMinimumFeed ||
+        settings.approach_feed_mm_per_min > settings.traverse_feed_mm_per_min ||
+        settings.tolerance_mm < kMinimumTolerance || settings.tolerance_mm > kMaximumTolerance ||
+        settings.spindle_warmup.count() < 0 || settings.spindle_warmup > kMaximumWarmup) {
+        throw std::invalid_argument("recovery feeds, tolerance, or warm-up are out of range");
+    }
+    if (table.contains("spindle_off_min_z_mm")) {
+        settings.spindle_off_min_z_mm = require_bound(table, "spindle_off_min_z_mm");
+    }
+    if (table.contains("soft_feed_percent") || table.contains("soft_distance_mm")) {
+        const auto percent = require_bound(table, "soft_feed_percent");
+        const auto distance = require_bound(table, "soft_distance_mm");
+        if (percent <= 0 || percent >= kMaximumPercent || distance <= 0) {
+            throw std::invalid_argument(
+                "soft resume requires a feed percentage below 100 and positive distance");
+        }
+        settings.soft = core::SoftResume{percent, distance};
+    }
+    return settings;
+}
+
+}  // namespace
+
 core::Result<core::MachineProfile> load_machine_profile(const std::filesystem::path& path) {
     try {
         const auto config = toml::parse_file(path.string());
@@ -187,6 +228,9 @@ core::Result<core::MachineProfile> load_machine_profile(const std::filesystem::p
             const auto& envelope = require_table(config, "envelope");
             profile.envelope = read_envelope(envelope);
             profile.envelope_verified = get_or<bool>(envelope, "verified", false);
+        }
+        if (config.contains("recovery")) {
+            profile.recovery = read_recovery(require_table(config, "recovery"));
         }
         return profile;
     } catch (const toml::parse_error& error) {

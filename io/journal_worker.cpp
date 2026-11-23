@@ -79,6 +79,29 @@ bool JournalWorker::try_prepare(std::string run_id, std::filesystem::path source
         std::move(handler));
 }
 
+bool JournalWorker::try_prepare_recovery(std::string run_id, RecoveryOrigin origin,
+                                         std::size_t line_limit, PrepareHandler handler) {
+    return state_->submit(
+        [run_id = std::move(run_id), origin = std::move(origin),
+         line_limit](Journal& journal) mutable {
+            return journal.prepare_recovery(std::move(run_id), origin, line_limit);
+        },
+        std::move(handler));
+}
+
+bool JournalWorker::try_assess(std::string run_id, RecoverySelection selection,
+                               RecoveryHandler handler) {
+    return state_->submit([run_id = std::move(run_id), selection](
+                              const Journal& journal) { return journal.assess(run_id, selection); },
+                          std::move(handler));
+}
+
+bool JournalWorker::try_approve_spindle(std::string operation_id, WriteHandler handler) {
+    return state_->submit([operation_id = std::move(operation_id)](
+                              Journal& journal) { return journal.approve_spindle(operation_id); },
+                          std::move(handler));
+}
+
 bool JournalWorker::try_append(core::JobRecord record, WriteHandler handler) {
     return state_->submit(
         [record = std::move(record)](Journal& journal) { return journal.append(record); },

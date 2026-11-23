@@ -22,15 +22,23 @@ constexpr double kSecondsPerMinute = 60;
 constexpr double kPositionToleranceMm = 0.0254;
 constexpr double kWireScale = 1'000'000;
 constexpr machine::LineId kManualLine{std::numeric_limits<std::uint64_t>::max()};
+constexpr std::uint8_t kZeroX = 1;
+constexpr std::uint8_t kZeroY = 2;
+constexpr std::uint8_t kZeroZ = 4;
+constexpr std::uint8_t kZeroAll = kZeroX | kZeroY | kZeroZ;
 
-bool within(double target, double minimum, double maximum) {
-    return std::isfinite(target) && target >= minimum && target <= maximum;
-}
-
-bool within_envelope(const core::Coordinates& target, const core::Envelope& bounds) {
-    return within(target.x_mm, bounds.minimum.x_mm, bounds.maximum.x_mm) &&
-           within(target.y_mm, bounds.minimum.y_mm, bounds.maximum.y_mm) &&
-           within(target.z_mm, bounds.minimum.z_mm, bounds.maximum.z_mm);
+std::uint8_t zero_mask(Axis axis) {
+    switch (axis) {
+        case Axis::x:
+            return kZeroX;
+        case Axis::y:
+            return kZeroY;
+        case Axis::z:
+            return kZeroZ;
+        case Axis::all:
+            return kZeroAll;
+    }
+    return 0;
 }
 
 core::Coordinates jog_destination(core::Coordinates start, const machine::Jog& jog) {
@@ -125,9 +133,13 @@ Json MachineService::manual(const Request& request, ClientId client) {
     if (controller_operation_) {
         controller_operation_->axis = axis;
     }
-    zero_verified_ = false;
     if (command == Command::home || command == Command::unlock) {
-        homed_ = false;
+        invalidate_reference();
+    } else {
+        ++setup_revision_;
+        recovery_offset_.reset();
+        zero_axes_ &= static_cast<std::uint8_t>(~zero_mask(axis));
+        zero_verified_ = false;
     }
     session_.submit_command(kManualLine, action);
     return result;
@@ -155,10 +167,11 @@ Json MachineService::jog(const Request& request, ClientId client) {
     const machine::Jog motion{axis, distance, feed};
     const auto target = jog_destination(*position, motion);
     const auto& bounds = *profile_.envelope;
-    if (!within_envelope(*position, bounds) || !within_envelope(target, bounds)) {
+    if (!core::inside_envelope(*position, bounds) || !core::inside_envelope(target, bounds)) {
         return response("rejected", "jog would leave the verified machine envelope");
     }
     auto result = accept(request, client);
+    ++setup_revision_;
     begin_controller(Command::jog, result.at("operation_id").get<std::string>());
     if (controller_operation_) {
         controller_operation_->axis = axis;
@@ -218,13 +231,13 @@ Json MachineService::abort_controller(const Request& request, ClientId client) {
         controller_operation_->phase = Phase::resetting;
         controller_operation_->deadline = Clock::now() + kCancelDeadline;
     }
-    homed_ = false;
-    zero_verified_ = false;
+    invalidate_reference();
     session_.send_realtime(machine::RealtimeCommand::reset);
     return result;
 }
 
 void MachineService::on_line(const machine::LineEvent& line) {
+    recovery_line(line);
     if (line.line == machine::LineId{0} && line.result != LineResult::queued &&
         line.result != LineResult::transmitted) {
         settings_pending_ = false;
@@ -318,8 +331,14 @@ void MachineService::consider_controller_result(const machine::StatusObservation
     } else if (command == Command::unlock || position_reached(status)) {
         if (command == Command::home) {
             homed_ = true;
-        } else if (command == Command::zero && controller_operation_->axis == Axis::all) {
-            zero_verified_ = homed_;
+            latest_home_ = setup_revision_;
+        } else if (command == Command::zero && report_units_) {
+            zero_axes_ |= zero_mask(controller_operation_->axis);
+            zero_verified_ = homed_ && zero_axes_ == kZeroAll;
+            if (const auto offset =
+                    reported_coordinates(status.report.work_offset, *report_units_)) {
+                recovery_offset_ = OffsetObservation{*offset, status.observed_at};
+            }
         }
         complete_controller(Outcome::completed);
     }

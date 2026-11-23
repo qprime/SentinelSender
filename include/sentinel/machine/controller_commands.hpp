@@ -26,7 +26,25 @@ struct WorkZero {
 };
 struct ReadModes {};
 struct ReadSettings {};
-using ControllerCommand = std::variant<Home, Unlock, Jog, WorkZero, ReadModes, ReadSettings>;
+struct RecoveryContext {
+    int work_system = 0;
+};
+enum class RecoveryAxes : std::uint8_t { z, xy };
+struct RecoveryMove {
+    RecoveryAxes axes = RecoveryAxes::z;
+    core::Coordinates target;
+    double feed_mm_per_min = 0;
+};
+struct RecoverySpindle {
+    core::Spindle direction = core::Spindle::off;
+    double rpm = 0;
+};
+struct RestoreProgramModes {
+    core::ModalState modes;
+};
+using ControllerCommand =
+    std::variant<Home, Unlock, Jog, WorkZero, ReadModes, ReadSettings, RecoveryContext,
+                 RecoveryMove, RecoverySpindle, RestoreProgramModes>;
 
 [[nodiscard]] std::optional<std::string> encode_command(const ControllerCommand& command);
 [[nodiscard]] bool controller_allows(const ControllerCommand& command, ControllerState state);

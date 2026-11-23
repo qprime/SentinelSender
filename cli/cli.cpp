@@ -29,6 +29,7 @@ struct Arguments {
     std::optional<double> feed;
     double distance_mm = 0;
     std::optional<std::uint64_t> cursor;
+    bool soft = false;
 };
 
 struct Options {
@@ -68,8 +69,12 @@ void add_arguments(CLI::App& sub, Command command, Arguments& args) {
             break;
         case Command::recover_plan:
             sub.add_option("run_id", args.target)->required();
+            sub.add_option("--checkpoint", args.cursor, "Use this eligible checkpoint sequence");
+            sub.add_flag("--soft", args.soft, "Use the configured reduced-feed distance");
             break;
+        case Command::recover_setup:
         case Command::recover:
+        case Command::recover_spindle:
             sub.add_option("plan_id", args.target)->required();
             break;
         default:
@@ -104,7 +109,9 @@ Json request_arguments(Command command, const Arguments& arguments) {
         case Command::operation:
             result["operation_id"] = arguments.target;
             break;
+        case Command::recover_setup:
         case Command::recover:
+        case Command::recover_spindle:
             result["plan_id"] = arguments.target;
             break;
         case Command::checkpoints:
@@ -124,7 +131,20 @@ Json request_arguments(Command command, const Arguments& arguments) {
         result["feed_mm_per_min"] = *arguments.feed;
     }
     if (arguments.cursor) {
-        result[command == Command::events ? "after" : "before_sequence"] = *arguments.cursor;
+        switch (command) {
+            case Command::recover_plan:
+                result["checkpoint"] = *arguments.cursor;
+                break;
+            case Command::events:
+                result["after"] = *arguments.cursor;
+                break;
+            default:
+                result["before_sequence"] = *arguments.cursor;
+                break;
+        }
+    }
+    if (arguments.soft) {
+        result["soft"] = true;
     }
     return result;
 }

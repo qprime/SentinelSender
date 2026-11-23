@@ -33,13 +33,18 @@ Job::Job(core::Program program, std::chrono::seconds interval, ActionHandler act
     : program_(std::move(program)), interval_(interval), actions_(std::move(actions)) {}
 
 bool Job::start(const JobStart& evidence, Clock::time_point now) {
-    if (started_ || program_.lines.empty() || !evidence.session_ready ||
+    if (started_ || evidence.replay_prefix >= program_.lines.size() || !evidence.session_ready ||
         !evidence.operator_requested || evidence.dialect != ControllerDialect::grbl_1_1 ||
         evidence.idle.report.state != ControllerState::idle || evidence.idle.epoch == 0 ||
         evidence.idle.observed_at > now || now - evidence.idle.observed_at > kMaximumStartAge) {
         return false;
     }
     started_ = true;
+    queued_ = evidence.replay_prefix;
+    if (queued_ != 0) {
+        snapshot_.progress = {queued_, queued_, queued_,
+                              program_.lines.at(queued_ - 1).source_line};
+    }
     setup_verified_ = evidence.setup_verified;
     epoch_ = evidence.idle.epoch;
     last_sequence_ = evidence.idle.sequence;
@@ -123,7 +128,10 @@ void Job::offer_line() {
         return;
     }
     offered_ = queued_ + 1;
-    actions_(SendJobLine{LineId{*offered_}, program_.lines.at(queued_).text});
+    const auto& line = program_.lines.at(queued_);
+    const auto override = program_.wire_overrides.find(queued_);
+    const auto& text = override == program_.wire_overrides.end() ? line.text : override->second;
+    actions_(SendJobLine{LineId{*offered_}, text});
 }
 
 void Job::on_controller(const SessionEvent& event, Clock::time_point now) {

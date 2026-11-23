@@ -83,6 +83,53 @@ struct ControllerOperation {
     bool jog_reply_settled = false;
 };
 
+enum class RecoveryPhase : std::uint8_t {
+    staging,
+    check_modes,
+    context,
+    raise,
+    traverse,
+    at_clearance,
+    save_approval,
+    spindle,
+    warmup,
+    approach,
+    restore,
+    closing
+};
+
+struct RecoverySetup {
+    std::string approval;
+    std::uint64_t revision = 0;
+    std::uint64_t epoch = 0;
+    core::Coordinates start;
+    core::ClearancePath path;
+};
+
+struct RecoveryPlan {
+    std::string id;
+    io::RecoveryCandidate candidate;
+    std::uint64_t home_after = 0;
+    std::optional<RecoverySetup> setup;
+};
+
+struct RecoveryExecution {
+    std::string run_id;
+    std::string active_operation;
+    std::string plan_id;
+    RecoveryPhase phase = RecoveryPhase::staging;
+    Clock::time_point deadline = Clock::time_point::max();
+    std::uint64_t proof_after = 0;
+    std::string failure;
+    bool journal_ready = false;
+    bool may_have_moved = false;
+};
+
+struct OffsetObservation {
+    core::Coordinates offset;
+    Clock::time_point time;
+};
+
 class MachineService {
  public:
     MachineService(boost::asio::io_context& loop, core::JobSettings settings,
@@ -125,9 +172,32 @@ class MachineService {
     void fail_prepared(std::string reason);
     void on_job_action(machine::JobAction action);
     void update_job();
+    [[nodiscard]] Json stop_or_abort(const Request& request, ClientId client);
     [[nodiscard]] Json job_control(const Request& request, ClientId client);
     [[nodiscard]] Json abort_controller(const Request& request, ClientId client);
     [[nodiscard]] Json stop_before_run(const Request& request, ClientId client);
+    [[nodiscard]] Json recovery_plan(const Request& request, ClientId client);
+    [[nodiscard]] Json recovery_command(const Request& request, ClientId client);
+    [[nodiscard]] Json confirm_recovery_setup(const Request& request, ClientId client);
+    [[nodiscard]] Json begin_recovery(const Request& request, ClientId client);
+    [[nodiscard]] Json authorize_recovery_spindle(const Request& request, ClientId client);
+    [[nodiscard]] Json recovery_details(const RecoveryPlan& plan) const;
+    [[nodiscard]] core::PositionFrames recovery_frames() const;
+    [[nodiscard]] bool recovery_ready() const;
+    [[nodiscard]] bool recovery_at(const core::Coordinates& target) const;
+    void recovery_prepared(core::Result<core::PreparedJob> result);
+    void recovery_spindle_saved(const io::WriteResult& failure);
+    void recovery_send(RecoveryPhase phase, machine::ControllerCommand command);
+    void recovery_move(RecoveryPhase phase, machine::RecoveryAxes axes,
+                       const core::Coordinates& point);
+    void recovery_line(const machine::LineEvent& line);
+    void verify_recovery_context(const RecoverySetup& setup, const core::ModalState& modes);
+    void recovery_status(const machine::StatusObservation& observed);
+    void recovery_tick(Clock::time_point now);
+    void recovery_start_job(const machine::StatusObservation& status);
+    void fail_recovery(std::string reason);
+    void finish_recovery_failure(const io::WriteResult& failure);
+    void invalidate_reference();
     void start_power_monitor();
     void on_power_sample(const core::Result<core::UpsReading>& reading);
     void interrupt_for_power();
@@ -154,7 +224,11 @@ class MachineService {
     std::deque<Json> event_log_;
     std::optional<ControllerOperation> controller_operation_;
     std::optional<core::PreparedJob> prepared_;
+    std::optional<RecoveryPlan> recovery_plan_;
+    std::optional<RecoveryExecution> recovery_;
+    std::optional<OffsetObservation> recovery_offset_;
     std::optional<machine::Job> job_;
+    std::optional<core::SoftResume> job_soft_resume_;
     std::optional<machine::StatusObservation> status_;
     std::optional<machine::StatusRequestId> poll_;
     std::optional<core::Units> report_units_;
@@ -172,6 +246,10 @@ class MachineService {
     std::uint64_t next_status_ = 1;
     std::uint64_t next_job_request_ = std::uint64_t{1} << 63;
     std::string run_operation_;
+    std::string job_result_operation_;
+    std::uint64_t setup_revision_ = 0;
+    std::uint64_t latest_home_ = 0;
+    std::uint8_t zero_axes_ = 0;
     std::string stage_failure_;
     std::size_t total_lines_ = 0;
     std::uint64_t staging_epoch_ = 0;
@@ -184,6 +262,7 @@ class MachineService {
     std::string control_operation_;
     Command job_control_ = Command::status;
     bool settings_pending_ = false;
+    bool recovery_reset_requested_ = false;
     bool homed_ = false;
     bool zero_verified_ = false;
     bool job_saving_ = false;

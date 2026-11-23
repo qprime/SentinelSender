@@ -52,6 +52,7 @@ Json MachineService::run(const Request& request, ClientId client) {
         link_ != machine::SessionState::ready) {
         return response("rejected", "run requires a ready Idle controller");
     }
+    ++setup_revision_;
     auto result = accept(request, client);
     const auto requested_operation = result.at("operation_id").get<std::string>();
     begin_controller(Command::run, requested_operation);
@@ -222,9 +223,15 @@ void MachineService::update_job() {
         homed_ = false;
     }
     zero_verified_ = false;
-    finish(run_operation_, job_outcome(current.state), current.reason);
+    zero_axes_ = 0;
+    recovery_offset_.reset();
+    const auto& result_operation =
+        job_result_operation_.empty() ? run_operation_ : job_result_operation_;
+    finish(result_operation, job_outcome(current.state), current.reason);
     job_.reset();
+    job_soft_resume_.reset();
     run_operation_.clear();
+    job_result_operation_.clear();
 }
 
 Json MachineService::job_control(const Request& request, ClientId client) {

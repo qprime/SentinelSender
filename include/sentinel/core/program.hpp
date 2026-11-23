@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -75,6 +76,7 @@ struct ProgramLine {
 
 struct Program {
     std::vector<ProgramLine> lines;
+    std::map<std::size_t, std::string> wire_overrides;
 };
 
 [[nodiscard]] Result<Program> parse_program(std::string_view bytes, std::size_t line_limit);
@@ -85,6 +87,21 @@ struct Envelope {
     Coordinates maximum;
 };
 
+struct SoftResume {
+    double feed_percent = 0;
+    double distance_mm = 0;
+};
+
+struct RecoverySettings {
+    double clearance_z_mm = 0;
+    double traverse_feed_mm_per_min = 0;
+    double approach_feed_mm_per_min = 0;
+    double tolerance_mm = 0;
+    std::chrono::milliseconds spindle_warmup{};
+    std::optional<SoftResume> soft = std::nullopt;
+    std::optional<double> spindle_off_min_z_mm = std::nullopt;
+};
+
 struct MachineProfile {
     std::string id;
     std::string name;
@@ -93,6 +110,7 @@ struct MachineProfile {
     unsigned baud = 0;
     std::optional<Envelope> envelope;
     bool envelope_verified = false;
+    std::optional<RecoverySettings> recovery = std::nullopt;
 };
 
 struct JobSettings {

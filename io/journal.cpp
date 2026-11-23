@@ -294,7 +294,8 @@ std::optional<SavedCheckpoint> read_checkpoint(const RecordFiles::value_type& fi
         }
         return SavedCheckpoint{
             file.first,
-            {{core::JobState::draining, progress, {}}, epoch, position, modes, true, false}};
+            {{core::JobState::draining, progress, {}}, epoch, position, modes, true, false},
+            program.lines.at(progress.completed).source_line};
     } catch (const std::exception&) {
         return std::nullopt;
     }
@@ -378,6 +379,23 @@ Journal::Journal(core::JobSettings settings, FilePublisher publisher)
 
 core::Result<core::PreparedJob> Journal::prepare(std::string run_id, const path& source,
                                                  std::size_t line_limit) {
+    return prepare_impl(std::move(run_id), source, line_limit, nullptr);
+}
+
+core::Result<core::PreparedJob> Journal::prepare_recovery(std::string run_id,
+                                                          const RecoveryOrigin& origin,
+                                                          std::size_t line_limit) {
+    if (!valid_id(origin.candidate.source_run)) {
+        return Failure{"invalid recovery source run", {}};
+    }
+    return prepare_impl(std::move(run_id),
+                        settings_.journal_root / origin.candidate.source_run / kStagedProgram,
+                        line_limit, &origin);
+}
+
+core::Result<core::PreparedJob> Journal::prepare_impl(std::string run_id, const path& source,
+                                                      std::size_t line_limit,
+                                                      const RecoveryOrigin* origin) {
     if (!valid_id(run_id) || settings_.journal_root.empty() || settings_.retained_records == 0 ||
         (!id_.empty() && !terminal_)) {
         return Failure{"invalid journal settings, run ID, or active run", {}};
@@ -387,23 +405,39 @@ core::Result<core::PreparedJob> Journal::prepare(std::string run_id, const path&
     if (bytes == nullptr) {
         return std::get<Failure>(std::move(read));
     }
-    auto parsed = core::parse_program(*bytes, line_limit);
-    if (auto* failure = std::get_if<Failure>(&parsed)) {
-        return std::move(*failure);
-    }
     auto hashed = hash_program(*bytes);
     const auto* hash = std::get_if<std::string>(&hashed);
     if (hash == nullptr) {
         return std::get<Failure>(std::move(hashed));
     }
+    if (origin != nullptr && *hash != origin->candidate.file_hash) {
+        return Failure{"staged program identity mismatch", {}};
+    }
+    auto parsed = core::parse_program(*bytes, line_limit);
+    if (auto* failure = std::get_if<Failure>(&parsed)) {
+        return std::move(*failure);
+    }
     auto program = std::get<core::Program>(std::move(parsed));
-    return publish_prepared(std::move(run_id), source, *hash, *bytes, std::move(program));
+    if (origin != nullptr) {
+        const auto& record = origin->candidate.chosen.record;
+        if (!record.position.work) {
+            return Failure{"recovery checkpoint is missing its work position", {}};
+        }
+        const core::ReplayStart start{record.snapshot.progress.completed, *record.position.work,
+                                      record.modes};
+        if (auto failure =
+                core::prepare_replay(program, start, origin->candidate.soft, line_limit)) {
+            return *failure;
+        }
+    }
+    return publish_prepared(std::move(run_id), source, *hash, *bytes, std::move(program), origin);
 }
 
 core::Result<core::PreparedJob> Journal::publish_prepared(std::string run_id, const path& source,
                                                           const std::string& hash,
                                                           std::string_view bytes,
-                                                          core::Program program) {
+                                                          core::Program program,
+                                                          const RecoveryOrigin* origin) {
     std::error_code error;
     const auto root = std::filesystem::absolute(settings_.journal_root, error).lexically_normal();
     if (error) {
@@ -431,16 +465,30 @@ core::Result<core::PreparedJob> Journal::publish_prepared(std::string run_id, co
     if (started.empty()) {
         return Failure{"format journal creation time", {}};
     }
-    const Json metadata{{"schema_version", kSchema},
-                        {"job_id", run_id},
-                        {"file_hash", hash},
-                        {"file_path", original.string()},
-                        {"staged_program", kStagedProgram},
-                        {"total_lines", program.lines.size()},
-                        {"started_at", started},
-                        {"status", "running"},
-                        {"last_checkpoint", nullptr},
-                        {"latest_record", nullptr}};
+    Json metadata{{"schema_version", kSchema},
+                  {"job_id", run_id},
+                  {"file_hash", hash},
+                  {"file_path", original.string()},
+                  {"staged_program", kStagedProgram},
+                  {"total_lines", program.lines.size()},
+                  {"started_at", started},
+                  {"status", "running"},
+                  {"last_checkpoint", nullptr},
+                  {"latest_record", nullptr}};
+    if (origin != nullptr) {
+        const auto& candidate = origin->candidate;
+        const auto& soft = candidate.soft;
+        metadata["recovery"] = {{"source_run", candidate.source_run},
+                                {"checkpoint", candidate.chosen.sequence},
+                                {"next_source_line", candidate.chosen.next_source_line},
+                                {"plan_id", origin->plan_id},
+                                {"setup_approval", origin->setup_approval},
+                                {"reposition_approval", run_id},
+                                {"spindle_approval", nullptr},
+                                {"soft", soft ? Json{{"feed_percent", soft->feed_percent},
+                                                     {"distance_mm", soft->distance_mm}}
+                                              : Json(nullptr)}};
+    }
     const auto serialized = metadata.dump(-1, ' ', false, Json::error_handler_t::replace);
     if (auto failure = publish_(directory / kMetadata, serialized)) {
         return *failure;
@@ -454,6 +502,25 @@ core::Result<core::PreparedJob> Journal::publish_prepared(std::string run_id, co
     latest_checkpoint_.clear();
     terminal_ = false;
     return core::PreparedJob{std::move(run_id), original, staged, hash, std::move(program)};
+}
+
+WriteResult Journal::approve_spindle(std::string_view operation_id) {
+    if (id_.empty() || terminal_ || !valid_id(operation_id)) {
+        return Failure{"invalid spindle approval or recovery run", {}};
+    }
+    auto metadata = Json::parse(metadata_);
+    if (!metadata.contains("recovery") ||
+        !metadata.at("recovery").at("spindle_approval").is_null()) {
+        return Failure{"recovery requires a single spindle approval", {}};
+    }
+    metadata["recovery"]["spindle_approval"] = {{"operation_id", operation_id},
+                                                {"timestamp", timestamp()}};
+    auto serialized = metadata.dump();
+    if (auto failure = publish_(directory_ / kMetadata, serialized)) {
+        return failure;
+    }
+    metadata_ = std::move(serialized);
+    return std::nullopt;
 }
 
 WriteResult Journal::append(const core::JobRecord& record) {
@@ -559,6 +626,14 @@ void Journal::rotate() const {
 }
 
 core::Result<JournalInspection> Journal::inspect(std::string_view run_id) const {
+    auto verified = inspect_verified(run_id);
+    if (auto* result = std::get_if<VerifiedJournal>(&verified)) {
+        return std::move(result->journal);
+    }
+    return std::get<Failure>(std::move(verified));
+}
+
+core::Result<Journal::VerifiedJournal> Journal::inspect_verified(std::string_view run_id) const {
     if (!valid_id(run_id) || settings_.journal_root.empty()) {
         return Failure{"invalid journal settings or run ID", {}};
     }
@@ -575,7 +650,7 @@ core::Result<JournalInspection> Journal::inspect(std::string_view run_id) const 
                                  directory / kStagedProgram,
                                  {}};
         auto staged = load_staged(result);
-        const auto* program = std::get_if<core::Program>(&staged);
+        auto* program = std::get_if<core::Program>(&staged);
         if (program == nullptr) {
             return std::get<Failure>(std::move(staged));
         }
@@ -597,10 +672,42 @@ core::Result<JournalInspection> Journal::inspect(std::string_view run_id) const 
                 return *failure;
             }
         }
-        return result;
+        return VerifiedJournal{std::move(result), std::move(*program)};
     } catch (const std::exception& error) {
         return Failure{"read journal metadata: " + std::string(error.what()), {}};
     }
+}
+
+core::Result<RecoveryCandidate> Journal::assess(std::string_view run_id,
+                                                const RecoverySelection& selection) const {
+    auto inspected = inspect_verified(run_id);
+    auto* verified = std::get_if<VerifiedJournal>(&inspected);
+    if (verified == nullptr) {
+        return std::get<Failure>(std::move(inspected));
+    }
+    const auto& run = verified->journal;
+    auto& program = verified->program;
+    const auto checkpoint = std::ranges::find_if(run.checkpoints, [&selection](const auto& saved) {
+        return selection.checkpoint == 0 || saved.sequence == selection.checkpoint;
+    });
+    if (checkpoint == run.checkpoints.end()) {
+        return Failure{"no eligible completed checkpoint matches the selection", {}};
+    }
+    const auto& record = checkpoint->record;
+    if (!record.position.work) {
+        return Failure{"recovery checkpoint is missing its work position", {}};
+    }
+    const core::ReplayStart start{record.snapshot.progress.completed, *record.position.work,
+                                  record.modes};
+    if (auto failure = core::prepare_replay(program, start, selection.soft, selection.line_limit)) {
+        return *failure;
+    }
+    return RecoveryCandidate{run.job_id,
+                             run.file_hash,
+                             *checkpoint,
+                             program.lines.size(),
+                             program.lines.back().source_line,
+                             selection.soft};
 }
 
 core::Result<core::Program> Journal::load_staged(const JournalInspection& result) const {

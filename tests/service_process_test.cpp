@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -23,7 +24,9 @@
 #include <unistd.h>
 
 #include "sentinel/core/commands.hpp"
+#include "sentinel/io/journal.hpp"
 #include "sentinel/io/local_ipc.hpp"
+#include "sentinel/machine/controller_session.hpp"
 #include "temporary_directory.hpp"
 
 #ifdef __APPLE__
@@ -39,6 +42,7 @@ using Clock = std::chrono::steady_clock;
 using Path = std::filesystem::path;
 constexpr auto kWait = 6s;
 constexpr std::size_t kReadBufferBytes = 512;
+constexpr int kHomeZ = -5;
 
 char** environment() {
 #ifdef __APPLE__
@@ -165,6 +169,19 @@ class TestController {
     void release_job() { finish_job_ = true; }
     void report_idle_on_hold() { idle_on_hold_ = true; }
     void alarm() { force_alarm_ = true; }
+    void suppress_status() { suppress_status_ = true; }
+    void report_position(bool enabled) { report_position_ = enabled; }
+    void report_offset_z(int offset) { offset_z_ = offset; }
+
+    struct WireLine {
+        std::string text;
+        Clock::time_point time;
+    };
+
+    [[nodiscard]] std::vector<WireLine> recovery_trace() const {
+        const std::scoped_lock lock{trace_mutex_};
+        return trace_;
+    }
 
  private:
     enum class State : std::uint8_t { idle, run, hold, jog, alarm };
@@ -205,13 +222,20 @@ class TestController {
         if (state_ == State::run && finish_job_) {
             state_ = State::idle;
         }
-        reply("<" + std::string(state_name()) + "|MPos:0,0,-5|WCO:0,0,-5>\r\n");
+        auto line = "<" + std::string(state_name());
+        if (report_position_) {
+            line += "|MPos:" + std::to_string(x_) + ',' + std::to_string(y_) + ',' +
+                    std::to_string(z_) + "|WCO:0,0," + std::to_string(offset_z_.load());
+        }
+        reply(line + ">\r\n");
     }
 
     bool realtime(char byte) {
         switch (byte) {
             case '?':
-                status();
+                if (!suppress_status_) {
+                    status();
+                }
                 return true;
             case '!':
                 ++holds_;
@@ -237,6 +261,35 @@ class TestController {
         }
     }
 
+    void trace_line() {
+        const std::scoped_lock lock{trace_mutex_};
+        trace_.push_back({line_, Clock::now()});
+    }
+
+    [[nodiscard]] double coordinate(machine::Axis axis, double current) const {
+        char letter = 'Z';
+        if (axis == machine::Axis::x) {
+            letter = 'X';
+        } else if (axis == machine::Axis::y) {
+            letter = 'Y';
+        }
+        const auto start = line_.find(letter);
+        return start == std::string::npos ? current : std::stod(line_.substr(start + 1));
+    }
+
+    bool recovery_command() {
+        if (line_.starts_with("G53G1")) {
+            x_ = coordinate(machine::Axis::x, x_);
+            y_ = coordinate(machine::Axis::y, y_);
+            z_ = coordinate(machine::Axis::z, z_);
+        } else if (!line_.starts_with("M5G21") && !line_.starts_with("M3S") &&
+                   !line_.starts_with("G0G17")) {
+            return false;
+        }
+        trace_line();
+        return true;
+    }
+
     void execute_line() {
         if (line_ == "$I") {
             reply("[VER:1.1h.20190825:]\r\n[OPT:V,15,128]\r\n");
@@ -254,9 +307,10 @@ class TestController {
             ++jogs_;
             state_ = State::jog;
         } else if (line_.starts_with("G1X")) {
+            trace_line();
             ++program_lines_;
             state_ = State::run;
-        } else if (!line_.starts_with("G10L20P0")) {
+        } else if (!line_.starts_with("G10L20P0") && !recovery_command()) {
             reply("error:20\r\n");
             return;
         }
@@ -295,6 +349,14 @@ class TestController {
     std::string port_;
     std::string line_;
     State state_ = State::idle;
+    double x_ = 0;
+    double y_ = 0;
+    double z_ = kHomeZ;
+    std::atomic_int offset_z_{kHomeZ};
+    std::atomic_bool report_position_{true};
+    std::atomic_bool suppress_status_{false};
+    mutable std::mutex trace_mutex_;
+    std::vector<WireLine> trace_;
     std::atomic_uint program_lines_{0};
     std::atomic_uint cancellations_{0};
     std::atomic_uint homes_{0};
@@ -369,8 +431,16 @@ struct Fixture {
     Path program = root / "job.nc";
     Path config = root / "settings.toml";
     std::unique_ptr<Process> service;
+    std::string machine_config;
 
-    explicit Fixture(std::string_view power_config = {}) {
+    struct MachineConfig {
+        std::string_view text;
+    };
+
+    explicit Fixture(std::string_view power_config = {}) : Fixture(MachineConfig{}, power_config) {}
+
+    explicit Fixture(MachineConfig machine, std::string_view power_config = {})
+        : machine_config(machine.text) {
         std::ofstream(config)
             << "[job]\nmachine_profile='machine.toml'\njournal_root='jobs'\ncheckpoint_seconds=0\n"
             << power_config;
@@ -389,7 +459,8 @@ struct Fixture {
             << "[machine]\nid='test'\nname='GRBL test fixture'\ncontroller='grbl'\nport='"
             << controller->port()
             << "'\n[envelope]\nverified=true\nx_min=-20\nx_max=20\ny_min=-20\ny_max=20\nz_min=-"
-               "20\nz_max=0\n";
+               "20\nz_max=0\n"
+            << machine_config;
         service = spawn_service("service");
         eventually([this] {
             try {
@@ -465,7 +536,7 @@ TEST_CASE("Two CLI clients share one service, deduplicate a run and observe dura
     CHECK(rig.controller->program_lines() == 1);
 }
 
-void home_and_zero(Fixture& rig, io::LocalClient& observer) {
+void home_and_zero(const Fixture& rig, io::LocalClient& observer) {
     const auto home = wait_operation(observer, request(observer, "home", Json::object(), "home"));
     CHECK(home.at("outcome") == "completed");
     CHECK(rig.controller->homes() == 1);
@@ -713,6 +784,226 @@ TEST_CASE("Controller error produces nonzero exit and one JSON response") {
     const auto outcome = Json::parse(rejected.output);
     CHECK(outcome.at("outcome") == "failed");
     CHECK(outcome.at("reason").get<std::string>().find("source line 1") != std::string::npos);
+}
+
+constexpr std::string_view kRecoveryConfig =
+    "\n[recovery]\nclearance_z_mm=3\ntraverse_feed_mm_per_min=500\n"
+    "approach_feed_mm_per_min=120\ntolerance_mm=0.05\n"
+    "soft_feed_percent=50\nsoft_distance_mm=4\n";
+constexpr std::string_view kOldRun = "prior-run";
+constexpr auto kOlderCheckpoint = 1U;
+constexpr auto kNewerCheckpoint = 2U;
+constexpr auto kResumeLine = 4U;
+constexpr auto kJournalEpoch = 1U;
+constexpr auto kRecoveryWarmup = 250ms;
+
+std::string machine_recovery_config(std::chrono::milliseconds warmup = kRecoveryWarmup) {
+    return std::string(kRecoveryConfig) + "spindle_warmup_ms=" + std::to_string(warmup.count()) +
+           '\n';
+}
+
+core::JobRecord recovery_checkpoint(std::size_t count, std::size_t line) {
+    core::ModalState modes;
+    core::apply_program_modes(modes, "G21G90G17G94G54M3S9000G1F100");
+    const core::Coordinates offset{0, 0, kHomeZ, std::nullopt};
+    const auto target_x = count == kOlderCheckpoint ? 3.0 : 5.0;
+    const core::Coordinates machine{target_x, 0, -6, std::nullopt};
+    return {{core::JobState::draining, {count, count, count, line}, {}},
+            kJournalEpoch,
+            core::resolve_frames({machine, std::nullopt, offset, false}, true),
+            modes,
+            true,
+            false};
+}
+
+Path seed_recovery_journal(const Fixture& rig) {
+    std::ofstream(rig.program)
+        << "(HEADER)\nG21G90G17G94G54M3S9000G1X3F100\n\nX5F200\nG1X8\nG1X9\n";
+    core::JobSettings settings;
+    settings.journal_root = rig.root / "jobs";
+    io::Journal journal{settings};
+    auto staged = journal.prepare(std::string(kOldRun), rig.program,
+                                  machine::SessionOptions::kDefaultLineBytes);
+    REQUIRE(std::holds_alternative<core::PreparedJob>(staged));
+    REQUIRE_FALSE(journal.append(recovery_checkpoint(kOlderCheckpoint, 2)).has_value());
+    REQUIRE_FALSE(journal.append(recovery_checkpoint(kNewerCheckpoint, kResumeLine)).has_value());
+    return std::get<core::PreparedJob>(staged).staged;
+}
+
+Json recovery_request(io::LocalClient& connection, std::string_view verb, const Json& plan) {
+    return wait_operation(connection,
+                          request(connection, verb, {{"plan_id", plan}}, core::new_identifier()));
+}
+
+Json select_older_recovery(const Fixture& rig) {
+    const auto result = rig.cli({"recover-plan", std::string(kOldRun), "--checkpoint",
+                                 std::to_string(kOlderCheckpoint), "--soft"});
+    INFO(result.output);
+    REQUIRE(result.status == 0);
+    return Json::parse(result.output).at("details");
+}
+
+constexpr auto kPositioningLines = 3U;
+
+void check_positioning_wire(const TestController& controller) {
+    const auto before = controller.recovery_trace();
+    REQUIRE(before.size() == kPositioningLines);
+    CHECK(before.at(0).text == "M5G21G90G17G91.1G94G54");
+    CHECK(before.at(1).text == "G53G1Z-2.000000F500.000000");
+    CHECK(before.at(2).text == "G53G1X3.000000Y0.000000F500.000000");
+    CHECK(controller.program_lines() == 0);
+}
+
+void check_recovery_replay(const TestController& controller) {
+    const auto wire = controller.recovery_trace();
+    const std::vector<std::string> tail{"M3S9000.000000",
+                                        "G53G1Z-6.000000F120.000000",
+                                        "G0G17G91.1G94G21G90G54F100.000000",
+                                        "G1X5F100.000000",
+                                        "G1X8F100.000000",
+                                        "G1X9F200.000000"};
+    REQUIRE(wire.size() == kPositioningLines + tail.size());
+    for (std::size_t index = 0; index < tail.size(); ++index) {
+        CHECK(wire.at(kPositioningLines + index).text == tail.at(index));
+    }
+    CHECK(wire.at(kPositioningLines + 1).time - wire.at(kPositioningLines).time >= kRecoveryWarmup);
+}
+
+struct ExpectedRecoveryJournal {
+    Json setup_id;
+    Json hash;
+    Path staged;
+};
+
+void check_recovery_journal(const Fixture& rig, const Json& replayed,
+                            const ExpectedRecoveryJournal& expected) {
+    const auto run = rig.root / "jobs" / replayed.at("run_id").get<std::string>();
+    const auto metadata = Json::parse(read_file(run / "job.json"));
+    CHECK(metadata.at("status") == "completed");
+    CHECK(metadata.at("recovery").at("setup_approval") == expected.setup_id);
+    CHECK(metadata.at("recovery").at("spindle_approval").at("operation_id") ==
+          replayed.at("operation_id"));
+    CHECK(metadata.at("file_hash") == expected.hash);
+    CHECK(read_file(expected.staged) == read_file(run / "program.nc"));
+}
+
+TEST_CASE("Recovery rewinds to the next sendable line and waits for separate spindle approval",
+          "[recovery]") {
+    const Fixture rig(Fixture::MachineConfig{machine_recovery_config()});
+    const auto staged = seed_recovery_journal(rig);
+    auto client = rig.client();
+    const auto latest =
+        wait_operation(*client, request(*client, "recover-plan", {{"run_id", kOldRun}}, "newest"));
+    REQUIRE(latest.at("outcome") == "completed");
+    CHECK(latest.at("details").at("checkpoint").at("sequence") == kNewerCheckpoint);
+    const auto plan = select_older_recovery(rig);
+    CHECK(plan.at("next_source_line") == kResumeLine);
+    CHECK(plan.at("checkpoint").at("sequence") == kOlderCheckpoint);
+    CHECK_FALSE(plan.at("live_position_verified").get<bool>());
+    const auto& plan_id = plan.at("plan_id");
+    CHECK(recovery_request(*client, "recover-setup", plan_id).at("outcome") == "rejected");
+    CHECK(recovery_request(*client, "recover", plan_id).at("outcome") == "rejected");
+    CHECK(recovery_request(*client, "recover-spindle", plan_id).at("outcome") == "rejected");
+    REQUIRE(rig.controller->recovery_trace().empty());
+    home_and_zero(rig, *client);
+
+    const auto setup = recovery_request(*client, "recover-setup", plan_id);
+    INFO(setup.dump());
+    REQUIRE(setup.at("outcome") == "completed");
+    CHECK(setup.at("details").at("path_machine_mm").at("approach").at("z_mm") == -6);
+    const auto positioned = recovery_request(*client, "recover", plan_id);
+    INFO(positioned.dump());
+    REQUIRE(positioned.at("outcome") == "completed");
+    CHECK(positioned.at("state_after").at("recovery").at("awaiting_spindle_approval") == true);
+    check_positioning_wire(*rig.controller);
+    rig.controller->release_job();
+    const auto replayed = recovery_request(*client, "recover-spindle", plan_id);
+    INFO(replayed.dump());
+    REQUIRE(replayed.at("outcome") == "completed");
+    check_recovery_replay(*rig.controller);
+    check_recovery_journal(rig, replayed, {setup.at("operation_id"), plan.at("file_hash"), staged});
+}
+
+TEST_CASE("Checkpoint recovery rejects missing position, offset drift and modified staged bytes",
+          "[recovery]") {
+    const Fixture rig(Fixture::MachineConfig{machine_recovery_config()});
+    const auto staged = seed_recovery_journal(rig);
+    auto client = rig.client();
+    const auto plan_id = select_older_recovery(rig).at("plan_id");
+    home_and_zero(rig, *client);
+    rig.controller->report_position(false);
+    eventually([&] {
+        const auto state = request(*client, "status").at("state");
+        return state.at("position").at("machine").is_null();
+    });
+    CHECK(recovery_request(*client, "recover-setup", plan_id).at("reason") ==
+          "current machine position and work offset are unknown");
+    rig.controller->report_offset_z(-4);
+    rig.controller->report_position(true);
+    eventually([&] {
+        const auto state = request(*client, "status").at("state");
+        const auto offset = state.at("position").at("offset");
+        return offset.is_object() && offset.at("z_mm") == -4;
+    });
+    CHECK(recovery_request(*client, "recover-setup", plan_id).at("reason") ==
+          "restored work offset differs from the checkpoint; verify the original work zero");
+    rig.controller->report_offset_z(kHomeZ);
+    eventually([&] {
+        const auto state = request(*client, "status").at("state");
+        return state.at("position").at("offset").at("z_mm") == kHomeZ;
+    });
+    REQUIRE(recovery_request(*client, "recover-setup", plan_id).at("outcome") == "completed");
+    std::ofstream(staged, std::ios::app) << "\n(comment edit)\n";
+    CHECK(recovery_request(*client, "recover", plan_id).at("reason") ==
+          "staged program identity mismatch");
+    CHECK(rig.controller->recovery_trace().empty());
+    const auto reassessment = wait_operation(
+        *client, request(*client, "recover-plan", {{"run_id", kOldRun}}, "modified"));
+    CHECK(reassessment.at("reason") == "staged program identity mismatch");
+}
+
+TEST_CASE("Checkpoint recovery refuses a formerly verified position when status goes stale",
+          "[recovery]") {
+    const Fixture rig(Fixture::MachineConfig{machine_recovery_config()});
+    static_cast<void>(seed_recovery_journal(rig));
+    auto client = rig.client();
+    const auto plan = select_older_recovery(rig).at("plan_id");
+    home_and_zero(rig, *client);
+    REQUIRE(recovery_request(*client, "recover-setup", plan).at("outcome") == "completed");
+    rig.controller->suppress_status();
+    eventually([&] {
+        return request(*client, "status").at("state").at("controller").at("fresh") == false;
+    });
+    CHECK(recovery_request(*client, "recover", plan).at("outcome") == "rejected");
+    CHECK(rig.controller->recovery_trace().empty());
+}
+
+TEST_CASE("An alarm during spindle warm-up leaves the original checkpoint assessable",
+          "[recovery]") {
+    const Fixture rig(Fixture::MachineConfig{machine_recovery_config(2s)});
+    static_cast<void>(seed_recovery_journal(rig));
+    auto client = rig.client();
+    auto plan = select_older_recovery(rig).at("plan_id");
+    home_and_zero(rig, *client);
+    REQUIRE(recovery_request(*client, "recover-setup", plan).at("outcome") == "completed");
+    const auto positioned = recovery_request(*client, "recover", plan);
+    REQUIRE(positioned.at("outcome") == "completed");
+    const auto starting = request(*client, "recover-spindle", {{"plan_id", plan}}, "start-spindle");
+    REQUIRE(starting.at("outcome") == "accepted");
+    eventually([&] {
+        const auto wire = rig.controller->recovery_trace();
+        return !wire.empty() && wire.back().text == "M3S9000.000000";
+    });
+    rig.controller->alarm();
+    const auto journal =
+        rig.root / "jobs" / positioned.at("run_id").get<std::string>() / "job.json";
+    eventually([&] { return Json::parse(read_file(journal)).at("status") == "interrupted"; });
+    CHECK(rig.controller->recovery_trace().size() == kPositioningLines + 1);
+    CHECK(wait_operation(*client, starting).at("outcome") == "failed");
+    CHECK(recovery_request(*client, "recover-spindle", plan).at("outcome") == "rejected");
+    const auto reassessed = select_older_recovery(rig);
+    CHECK(reassessed.at("plan_id") != plan);
+    CHECK_FALSE(reassessed.at("controller_idle").get<bool>());
 }
 
 }  // namespace

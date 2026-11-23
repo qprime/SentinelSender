@@ -9,7 +9,17 @@
 namespace sentinel::machine {
 namespace {
 
-constexpr int kJogDecimals = 6;
+constexpr int kCoordinateDecimals = 6;
+constexpr int kFirstWorkSystem = 54;
+constexpr int kLastWorkSystem = 59;
+constexpr double kMetricPerInch = 25.4;
+
+std::ostringstream gcode_numbers() {
+    std::ostringstream line;
+    line.imbue(std::locale::classic());
+    line << std::fixed << std::setprecision(kCoordinateDecimals);
+    return line;
+}
 
 constexpr char axis_letter(Axis axis) {
     switch (axis) {
@@ -31,10 +41,8 @@ std::optional<std::string> encode_jog(const Jog& jog) {
         jog.distance_mm == 0 || jog.feed_mm_per_min <= 0) {
         return std::nullopt;
     }
-    std::ostringstream line;
-    line.imbue(std::locale::classic());
-    line << "$J=G91G21" << axis << std::fixed << std::setprecision(kJogDecimals) << jog.distance_mm
-         << 'F' << jog.feed_mm_per_min;
+    auto line = gcode_numbers();
+    line << "$J=G91G21" << axis << jog.distance_mm << 'F' << jog.feed_mm_per_min;
     return line.str();
 }
 
@@ -47,6 +55,73 @@ std::optional<std::string> encode_zero(Axis axis) {
         return std::nullopt;
     }
     return std::string{"G10L20P0"} + letter + '0';
+}
+
+std::optional<std::string> encode_context(const RecoveryContext& context) {
+    if (context.work_system < kFirstWorkSystem || context.work_system > kLastWorkSystem) {
+        return std::nullopt;
+    }
+    return "M5G21G90G17G91.1G94G" + std::to_string(context.work_system);
+}
+
+std::optional<std::string> encode_move(const RecoveryMove& move) {
+    const auto& target = move.target;
+    if (!std::isfinite(target.x_mm) || !std::isfinite(target.y_mm) || !std::isfinite(target.z_mm) ||
+        !std::isfinite(move.feed_mm_per_min) || move.feed_mm_per_min <= 0) {
+        return std::nullopt;
+    }
+    auto line = gcode_numbers();
+    line << "G53G1";
+    if (move.axes == RecoveryAxes::xy) {
+        line << 'X' << target.x_mm << 'Y' << target.y_mm;
+    } else {
+        line << 'Z' << target.z_mm;
+    }
+    line << 'F' << move.feed_mm_per_min;
+    return line.str();
+}
+
+std::optional<std::string> encode_spindle(const RecoverySpindle& spindle) {
+    if (spindle.direction == core::Spindle::off || !std::isfinite(spindle.rpm) ||
+        spindle.rpm <= 0) {
+        return std::nullopt;
+    }
+    auto line = gcode_numbers();
+    line << (spindle.direction == core::Spindle::clockwise ? "M3S" : "M4S") << spindle.rpm;
+    return line.str();
+}
+
+std::optional<std::string> encode_restore(const RestoreProgramModes& restore) {
+    const auto& modes = restore.modes;
+    if (!core::is_recovery_modal(modes)) {
+        return std::nullopt;
+    }
+    auto line = gcode_numbers();
+    const bool inches = modes.units == core::Units::inch;
+    // Arc motion is restored on the first block with geometry. GRBL rejects a bare G2/G3.
+    std::string_view plane = "G17";
+    if (modes.plane == core::Plane::zx) {
+        plane = "G18";
+    } else if (modes.plane == core::Plane::yz) {
+        plane = "G19";
+    }
+    line << "G0" << plane << "G91.1G94" << (inches ? "G20" : "G21")
+         << (modes.distance == core::DistanceMode::incremental ? "G91" : "G90") << 'G'
+         << modes.work_system.value_or(kFirstWorkSystem);
+    if (modes.feed_mm_per_min) {
+        line << 'F' << *modes.feed_mm_per_min / (inches ? kMetricPerInch : 1);
+    }
+    if (modes.spindle == core::Spindle::off) {
+        line << 'S' << modes.spindle_rpm.value_or(0);
+    }
+    return line.str();
+}
+
+bool default_report_word(std::string_view word) {
+    return word == "M9" || word == "M0" || word == "M2" || word == "M30" || word == "G40" ||
+           word == "G49" || word == "T0" ||
+           (word.starts_with('F') && word.size() > 1 &&
+            word.find_first_not_of("0.", 1) == std::string_view::npos);
 }
 
 }  // namespace
@@ -65,8 +140,16 @@ std::optional<std::string> encode_command(const ControllerCommand& command) {
                 return encode_zero(item.axis);
             } else if constexpr (std::is_same_v<Command, ReadModes>) {
                 return "$G";
-            } else {
+            } else if constexpr (std::is_same_v<Command, ReadSettings>) {
                 return "$$";
+            } else if constexpr (std::is_same_v<Command, RecoveryContext>) {
+                return encode_context(item);
+            } else if constexpr (std::is_same_v<Command, RecoveryMove>) {
+                return encode_move(item);
+            } else if constexpr (std::is_same_v<Command, RecoverySpindle>) {
+                return encode_spindle(item);
+            } else {
+                return encode_restore(item);
             }
         },
         command);
@@ -89,7 +172,7 @@ core::ModalState parse_modes(std::string_view words) {
     while (!words.empty()) {
         const auto end = words.find(' ');
         const auto word = words.substr(0, end);
-        if (word != "M9" && word != "T0" && word != "F0") {
+        if (!default_report_word(word)) {
             block += word;
         }
         words = end == std::string_view::npos ? std::string_view{} : words.substr(end + 1);

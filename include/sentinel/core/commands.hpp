@@ -27,7 +27,9 @@ enum class Command : std::uint8_t {
     stop,
     abort,
     recover_plan,
-    recover
+    recover_setup,
+    recover,
+    recover_spindle
 };
 
 enum class CommandClass : std::uint8_t { read, system, jog, stream, realtime, recovery };
@@ -72,10 +74,15 @@ inline constexpr std::array kCommands{
                 "Idle with no queued motion or uncertainty", ""},
     CommandSpec{Command::abort, "abort", CommandClass::realtime, "connected controller",
                 "controller restart observed", ""},
-    CommandSpec{Command::recover_plan, "recover-plan", CommandClass::recovery,
-                "recovery workflow available", "recovery plan", "run_id"},
-    CommandSpec{Command::recover, "recover", CommandClass::recovery, "approved recovery plan",
-                "recovery result", "plan_id"},
+    CommandSpec{Command::recover_plan, "recover-plan", CommandClass::recovery, "saved checkpoint",
+                "checkpoint and setup plan", "run_id,checkpoint?,soft?"},
+    CommandSpec{Command::recover_setup, "recover-setup", CommandClass::recovery,
+                "fresh home and restored original work zero", "approved setup and planned path",
+                "plan_id"},
+    CommandSpec{Command::recover, "recover", CommandClass::recovery, "approved setup and path",
+                "repositioned at clearance with spindle off", "plan_id"},
+    CommandSpec{Command::recover_spindle, "recover-spindle", CommandClass::recovery,
+                "positioned at clearance", "authorized spindle and replay result", "plan_id"},
 };
 
 [[nodiscard]] std::string new_identifier();
