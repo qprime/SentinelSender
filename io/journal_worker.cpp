@@ -12,8 +12,9 @@ namespace sentinel::io {
 
 class JournalWorker::State {
  public:
-    State(const boost::asio::any_io_executor& callbacks, core::JobSettings settings)
-        : callbacks_(callbacks), journal_(std::move(settings)) {}
+    State(const boost::asio::any_io_executor& callbacks, core::JobSettings settings,
+          FilePublisher publisher)
+        : callbacks_(callbacks), journal_(std::move(settings), std::move(publisher)) {}
 
     ~State() { pool_.join(); }
 
@@ -64,8 +65,8 @@ class JournalWorker::State {
 };
 
 JournalWorker::JournalWorker(const boost::asio::any_io_executor& callbacks,
-                             core::JobSettings settings)
-    : state_(std::make_unique<State>(callbacks, std::move(settings))) {}
+                             core::JobSettings settings, FilePublisher publisher)
+    : state_(std::make_unique<State>(callbacks, std::move(settings), std::move(publisher))) {}
 
 JournalWorker::~JournalWorker() = default;
 

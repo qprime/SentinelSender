@@ -396,6 +396,9 @@ core::Result<core::PreparedJob> Journal::prepare_recovery(std::string run_id,
 core::Result<core::PreparedJob> Journal::prepare_impl(std::string run_id, const path& source,
                                                       std::size_t line_limit,
                                                       const RecoveryOrigin* origin) {
+    if (auto failure = settle_terminal()) {
+        return *failure;
+    }
     if (!valid_id(run_id) || settings_.journal_root.empty() || settings_.retained_records == 0 ||
         (!id_.empty() && !terminal_)) {
         return Failure{"invalid journal settings, run ID, or active run", {}};
@@ -505,7 +508,7 @@ core::Result<core::PreparedJob> Journal::publish_prepared(std::string run_id, co
 }
 
 WriteResult Journal::approve_spindle(std::string_view operation_id) {
-    if (id_.empty() || terminal_ || !valid_id(operation_id)) {
+    if (id_.empty() || terminal_ || pending_terminal_ || !valid_id(operation_id)) {
         return Failure{"invalid spindle approval or recovery run", {}};
     }
     auto metadata = Json::parse(metadata_);
@@ -524,7 +527,7 @@ WriteResult Journal::approve_spindle(std::string_view operation_id) {
 }
 
 WriteResult Journal::append(const core::JobRecord& record) {
-    if (id_.empty() || terminal_ || record.epoch == 0 ||
+    if (id_.empty() || terminal_ || pending_terminal_ || record.epoch == 0 ||
         !valid_progress(record.snapshot.progress, total_lines_) ||
         sequence_ == std::numeric_limits<std::size_t>::max()) {
         return Failure{"invalid journal progress or run", {}};
@@ -541,12 +544,8 @@ WriteResult Journal::append(const core::JobRecord& record) {
     }
     const auto sequence = ++sequence_;
     const auto name = filename(sequence);
-    const auto file = directory_ / name;
     const auto content = make_record(record, id_, file_hash_, sequence, now);
-    if (auto failure =
-            publish_(file, content.dump(-1, ' ', false, Json::error_handler_t::replace))) {
-        return failure;
-    }
+    auto serialized = content.dump(-1, ' ', false, Json::error_handler_t::replace);
     auto metadata = Json::parse(metadata_);
     const auto checkpoint = record.resume_eligible ? name : latest_checkpoint_;
     metadata["last_checkpoint"] = checkpoint.empty() ? Json(nullptr) : Json(checkpoint);
@@ -554,11 +553,38 @@ WriteResult Journal::append(const core::JobRecord& record) {
     const auto state = record.snapshot.state;
     metadata["status"] =
         record.terminal || state == core::JobState::held ? core::job_status(state) : "running";
+    if (record.terminal) {
+        pending_terminal_ = TerminalPublication{name, std::move(serialized), metadata.dump()};
+        return settle_terminal();
+    }
+    if (auto failure = publish_(directory_ / name, serialized)) {
+        return failure;
+    }
     if (auto failure = publish_(directory_ / kMetadata, metadata.dump())) {
         return failure;
     }
     latest_checkpoint_ = checkpoint;
-    terminal_ = record.terminal;
+    rotate();
+    return std::nullopt;
+}
+
+WriteResult Journal::settle_terminal() {
+    if (!pending_terminal_) {
+        return std::nullopt;
+    }
+    auto& publication = *pending_terminal_;
+    if (publication.record) {
+        if (auto failure = publish_(directory_ / publication.name, *publication.record)) {
+            return failure;
+        }
+        // Keep the numbered record immutable if its metadata publication fails.
+        publication.record.reset();
+    }
+    if (auto failure = publish_(directory_ / kMetadata, publication.metadata)) {
+        return failure;
+    }
+    terminal_ = true;
+    pending_terminal_.reset();
     rotate();
     return std::nullopt;
 }

@@ -113,6 +113,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         ever_observed_status_ = false;
         alarm_clear_acknowledged_ = false;
         paused_ = false;
+        program_retired_ = false;
         controller_state_ = ControllerState::unknown;
         change(SessionState::probing);
         arm_transport_timeout();
@@ -137,11 +138,33 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         if (state_ == SessionState::ready && controller_state_ == ControllerState::idle &&
             pending_.empty()) {
             paused_ = false;
+            program_retired_ = false;
         }
     }
 
+    void retire_program() {
+        program_retired_ = true;
+        std::erase_if(controls_,
+                      [](const ControlWrite& item) { return item.kind == WriteKind::resume; });
+        // Keep dispatched lines in FIFO order so later replies cannot attach to a new job.
+        for (auto& line : pending_) {
+            if (line.command) {
+                continue;
+            }
+            if (!line.deadline) {
+                reserved_ -= line.bytes.size();
+                publish_line(line.line_id, LineResult::cancelled);
+            } else if (!line.uncertain) {
+                line.uncertain = true;
+                publish_line(line.line_id, LineResult::uncertain);
+            }
+        }
+        std::erase_if(pending_,
+                      [](const PendingLine& line) { return !line.command && !line.deadline; });
+    }
+
     void submit_line(LineId line_id, const std::string& line) {
-        if (state_ != SessionState::ready || paused_ || command_pending() ||
+        if (state_ != SessionState::ready || paused_ || program_retired_ || command_pending() ||
             !is_program_state(controller_state_)) {
             publish_line(line_id, LineResult::unavailable);
             return;
@@ -165,7 +188,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         if (const auto bytes = encode_command(command);
             bytes && bytes->size() <= options_.max_line_bytes) {
             modes_.reset();
-            settings_ = SettingsObservation{line_id, std::nullopt, std::nullopt};
+            settings_ = SettingsObservation{epoch_, line_id, std::nullopt, std::nullopt};
             enqueue(line_id, *bytes, command);
         } else {
             publish_line(line_id, LineResult::invalid);
@@ -201,7 +224,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     void send_realtime(RealtimeCommand command) {
         const bool known_reset_target = command == RealtimeCommand::reset && ever_observed_status_;
         if (!opened_ || reset_pending_ || (probe_ != Probe::complete && !known_reset_target) ||
-            (command == RealtimeCommand::resume && state_ != SessionState::ready)) {
+            (command == RealtimeCommand::resume &&
+             (state_ != SessionState::ready || program_retired_))) {
             notice(SessionReason::control_unavailable);
             return;
         }
@@ -312,6 +336,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         } else if (reason != SessionReason::controller_alarm) {
             alarm_suspended_ = false;
         }
+        retire_program();
         for (const auto& line : pending_) {
             if (!line.deadline) {
                 reserved_ -= line.bytes.size();
@@ -439,7 +464,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             return (state_ == SessionState::ready || alarm_suspended_) &&
                    controller_allows(*line.command, controller_state_);
         }
-        return state_ == SessionState::ready && !paused_ && is_program_state(controller_state_);
+        return state_ == SessionState::ready && !paused_ && !program_retired_ &&
+               is_program_state(controller_state_);
     }
 
     void write(WriteKind kind, std::string bytes) {
@@ -469,7 +495,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             if (const auto line_id = writing_line_) {
                 publish_transmitted(*line_id);
             }
-            if (kind == WriteKind::resume && state_ == SessionState::ready) {
+            if (kind == WriteKind::resume && state_ == SessionState::ready && !program_retired_) {
                 paused_ = false;
             }
             pump();
@@ -583,6 +609,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         }
         if (state_ == SessionState::ready && state == ControllerState::alarm) {
             suspend(SessionReason::controller_alarm);
+        } else if (state == ControllerState::door) {
+            retire_program();
         }
     }
 
@@ -698,7 +726,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     std::optional<LineId> writing_line_;
     std::optional<StatusRequestId> status_request_;
     std::optional<core::ModalState> modes_;
-    SettingsObservation settings_{LineId{0}, std::nullopt, std::nullopt};
+    SettingsObservation settings_;
     std::size_t reserved_ = 0;
     std::uint64_t epoch_ = 0;
     std::uint64_t sequence_ = 0;
@@ -708,6 +736,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     bool opened_ = false;
     bool writing_ = false;
     bool paused_ = false;
+    bool program_retired_ = false;
     bool identifying_ = false;
     bool status_pending_ = false;
     bool reset_pending_ = false;
@@ -734,6 +763,10 @@ void ControllerSession::close() {
 
 void ControllerSession::release_idle_gate() {
     state_->post([](State& state) { state.release_idle_gate(); });
+}
+
+void ControllerSession::retire_program() {
+    state_->post([](State& state) { state.retire_program(); });
 }
 
 void ControllerSession::submit_line(LineId line_id, std::string line) {

@@ -15,10 +15,10 @@ constexpr auto kTick = std::chrono::milliseconds{50};
 constexpr auto kPollInterval = std::chrono::milliseconds{250};
 constexpr auto kFreshStatus = std::chrono::milliseconds{400};
 constexpr auto kReconnect = std::chrono::seconds{2};
+constexpr auto kSettingsRetry = std::chrono::seconds{2};
 constexpr std::size_t kEventHistory = 128;
 constexpr std::size_t kPageSize = 16;
 constexpr std::size_t kMaximumRequests = 16384;
-constexpr machine::LineId kSettingsLine{0};
 
 std::string_view dialect_name(ControllerDialect dialect) {
     switch (dialect) {
@@ -50,11 +50,12 @@ bool job_controls_status(core::JobState state) {
 
 MachineService::MachineService(boost::asio::io_context& loop, core::JobSettings settings,
                                core::MachineProfile profile,
-                               std::unique_ptr<machine::ByteStream> stream)
+                               std::unique_ptr<machine::ByteStream> stream,
+                               io::FilePublisher publisher)
     : settings_(std::move(settings)),
       profile_(std::move(profile)),
       recovery_(profile_),
-      writer_(loop.get_executor(), settings_),
+      writer_(loop.get_executor(), settings_, std::move(publisher)),
       reader_(loop.get_executor(), settings_),
       session_(loop.get_executor(), std::move(stream),
                [this](const machine::SessionEvent& event) { on_event(event); }),
@@ -119,6 +120,7 @@ void MachineService::tick() {
         next_reconnect_ = now + kReconnect;
         session_.open();
     }
+    request_controller_settings(now);
     const bool job_poll = job_ && job_controls_status(job_->snapshot().state);
     if (!link_down && !poll_ && !job_poll && now >= next_poll_) {
         poll_ = machine::StatusRequestId{next_status_++};
@@ -480,7 +482,7 @@ void MachineService::on_event(const machine::SessionEvent& event) {
     } else if (const auto* alarm = std::get_if<machine::Alarm>(&event)) {
         on_alarm(*alarm);
     } else if (const auto* observed = std::get_if<machine::SettingsObservation>(&event)) {
-        if (observed->line == kSettingsLine && settings_pending_) {
+        if (observed->epoch == epoch_ && observed->line == kSettingsLine && settings_pending_) {
             report_units_ = observed->report_units;
             homing_enabled_ = observed->homing_enabled;
         }
@@ -530,13 +532,9 @@ void MachineService::on_link(const machine::SessionChange& change) {
     link_ = change.state;
     link_reason_ = change.reason;
     epoch_ = change.epoch;
-    if (change.state == SessionState::ready && !settings_pending_ && !report_units_ &&
-        !controller_operation_ && !job_ && capabilities_.dialect == ControllerDialect::grbl_1_1) {
-        settings_pending_ = true;
-        session_.submit_command(kSettingsLine, machine::ReadSettings{});
-    }
     if (change.state != SessionState::faulted && change.state != SessionState::disconnected &&
         change.state != SessionState::probing) {
+        request_controller_settings(Clock::now());
         return;
     }
     if (recovery_reset_requested_ && change.reason == machine::SessionReason::controller_reset) {
@@ -550,6 +548,7 @@ void MachineService::on_link(const machine::SessionChange& change) {
     report_units_.reset();
     homing_enabled_.reset();
     settings_pending_ = false;
+    next_settings_ = {};
     next_reconnect_ = Clock::now() + kReconnect;
     if (!controller_operation_) {
         return;
@@ -564,6 +563,20 @@ void MachineService::on_link(const machine::SessionChange& change) {
         needs_reset_ = true;
         complete_controller(Outcome::uncertain, std::string{link_reason(change.reason)});
     }
+}
+
+void MachineService::request_controller_settings(Clock::time_point now) {
+    if (shutting_down_ || job_ || controller_operation_ || recovery_.active() ||
+        settings_pending_ || (report_units_ && homing_enabled_) || now < next_settings_) {
+        return;
+    }
+    if (!usable_controller() || !status_ || status_->epoch != epoch_ || !fresh_status() ||
+        !machine::controller_allows(machine::ReadSettings{}, status_->report.state)) {
+        return;
+    }
+    settings_pending_ = true;
+    next_settings_ = now + kSettingsRetry;
+    session_.submit_command(kSettingsLine, machine::ReadSettings{});
 }
 
 void MachineService::on_notice(const machine::SessionNotice& notice) {

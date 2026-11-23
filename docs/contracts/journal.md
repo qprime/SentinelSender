@@ -81,6 +81,11 @@ run directories. It publishes the immutable numbered record before updating
 separate worker. A busy worker declines new work and delivers completed operations
 on the caller's executor.
 
+If a terminal publication fails, the run result exposes the error and the last
+eligible checkpoint remains readable. Before staging the next authorized run or
+recovery, the writer retries the outstanding terminal publication using the same
+record sequence. If that retry fails, staging returns the storage error.
+
 Rotation occurs after the index is published. It retains the configured newest
 records and the last eligible record if older. A cleanup error can leave extra records. Restart inspection checks the format
 version, staged-file hash, and source-line mapping, then returns eligible records newest-first. The latest

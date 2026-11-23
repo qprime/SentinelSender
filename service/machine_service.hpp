@@ -82,13 +82,16 @@ struct OffsetObservation {
 class MachineService {
  public:
     MachineService(boost::asio::io_context& loop, core::JobSettings settings,
-                   core::MachineProfile profile, std::unique_ptr<machine::ByteStream> stream);
+                   core::MachineProfile profile, std::unique_ptr<machine::ByteStream> stream,
+                   io::FilePublisher publisher = io::publish_file);
     void start();
     void shutdown();
     void disconnected(ClientId client);
     [[nodiscard]] std::string request(ClientId client, std::string_view text);
 
  private:
+    static constexpr machine::LineId kSettingsLine{0};
+
     [[nodiscard]] Json dispatch(const Request& request, ClientId client);
     [[nodiscard]] Json perform(const Request& request, ClientId client);
     [[nodiscard]] Json response(std::string_view outcome, std::string_view reason = {}) const;
@@ -103,6 +106,7 @@ class MachineService {
     void on_event(const machine::SessionEvent& event);
     void on_status(const machine::StatusObservation& status);
     void on_link(const machine::SessionChange& change);
+    void request_controller_settings(Clock::time_point now);
     void on_line(const machine::LineEvent& line);
     void on_notice(const machine::SessionNotice& notice);
     void on_alarm(const machine::Alarm& alarm);
@@ -186,6 +190,7 @@ class MachineService {
     machine::SessionReason link_reason_ = machine::SessionReason::none;
     Clock::time_point next_poll_;
     Clock::time_point next_reconnect_;
+    Clock::time_point next_settings_;
     std::uint64_t epoch_ = 0;
     std::uint64_t operation_sequence_ = 0;
     std::uint64_t event_sequence_ = 0;

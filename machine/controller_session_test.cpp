@@ -159,8 +159,15 @@ TEST_CASE("Send credit follows paired replies and includes each terminator") {
     rig.submit(LineId{3}, "G1 X3");
     CHECK(rig.last<LineEvent>().result == LineResult::transmitted);
     rig.feed("error:2\n");
-    CHECK(rig.last<LineEvent>().line == LineId{2});
-    CHECK(rig.last<LineEvent>().controller_error == 2);
+    const auto rejected = std::ranges::find_if(rig.events, [](const SessionEvent& event) {
+        const auto* line = std::get_if<LineEvent>(&event);
+        return line != nullptr && line->line == LineId{2} && line->result == LineResult::rejected;
+    });
+    REQUIRE(rejected != rig.events.end());
+    CHECK(std::get<LineEvent>(*rejected).controller_error == 2);
+    CHECK(rig.count(LineId{3}, LineResult::uncertain) == 1);
+    rig.feed("ok\n");
+    CHECK(rig.count(LineId{3}, LineResult::late_acknowledged) == 1);
     rig.submit(LineId{4}, "G1 X4");
     CHECK(rig.last<LineEvent>().result == LineResult::unavailable);
 }
@@ -344,6 +351,77 @@ TEST_CASE("An explicit reset waits for a controller restart banner") {
         CHECK(rig.last<SessionChange>().reason == SessionReason::timeout);
     }
     CHECK(rig.last<SessionChange>().state == SessionState::faulted);
+}
+
+TEST_CASE(
+    "A door interruption retires unsent program input and keeps in-flight replies uncertain") {
+    Harness rig;
+    rig.open();
+    rig.wire->stall();
+    rig.submit(LineId{1}, "G1 X1");
+    rig.submit(LineId{2}, "G1 X2");
+    REQUIRE(rig.count(LineId{2}, LineResult::queued) == 1);
+    REQUIRE(rig.count(LineId{2}, LineResult::transmitted) == 0);
+
+    rig.feed("<Door:1|MPos:1,0,0>\r\n");
+    REQUIRE(rig.last<StatusObservation>().report.state == ControllerState::door);
+    CHECK(rig.count(LineId{2}, LineResult::cancelled) == 1);
+    CHECK(rig.count(LineId{1}, LineResult::uncertain) == 1);
+    rig.wire->finish_write(std::string_view{"G1 X1\n"}.size());
+    rig.drain();
+    rig.feed("ok\n");
+    rig.feed("<Idle|MPos:1,0,0>\r\n");
+    CHECK(rig.count(LineId{2}, LineResult::transmitted) == 0);
+    CHECK(std::ranges::find(rig.wire->writes(), "G1 X2\n") == rig.wire->writes().end());
+    CHECK(rig.count(LineId{1}, LineResult::late_acknowledged) == 1);
+    rig.submit(LineId{3}, "G1 X3");
+    CHECK(rig.count(LineId{3}, LineResult::unavailable) == 1);
+
+    rig.session->release_idle_gate();
+    rig.submit(LineId{3}, "G1 X3");
+    CHECK(rig.count(LineId{3}, LineResult::transmitted) == 1);
+}
+
+TEST_CASE("A door interruption retires a cycle start waiting behind a stalled write") {
+    Harness rig;
+    rig.open();
+    rig.feed("<Hold:0|MPos:1,0,0>\r\n");
+    rig.wire->stall();
+    rig.session->request_status(StatusRequestId{1});
+    rig.drain();
+    rig.session->send_realtime(RealtimeCommand::resume);
+    rig.drain();
+    REQUIRE(rig.wire->writes().back() == "?");
+
+    rig.feed("<Door:0|MPos:1,0,0>\r\n");
+    REQUIRE(rig.last<StatusObservation>().report.state == ControllerState::door);
+    rig.wire->finish_write(1);
+    rig.drain();
+    rig.feed(kIdle);
+    CHECK(std::ranges::find(rig.wire->writes(), "~") == rig.wire->writes().end());
+}
+
+TEST_CASE("Operator hold keeps admitted program lines available to resume") {
+    Harness rig;
+    rig.open();
+    rig.wire->stall();
+    rig.submit(LineId{1}, "G1 X1");
+    rig.submit(LineId{2}, "G1 X2");
+    rig.session->send_realtime(RealtimeCommand::hold);
+    rig.drain();
+    rig.feed("<Hold:0|MPos:1,0,0>\r\n");
+    rig.wire->finish_write(std::string_view{"G1 X1\n"}.size());
+    rig.drain();
+    CHECK(rig.wire->writes().back() == "!");
+    CHECK(rig.count(LineId{2}, LineResult::transmitted) == 0);
+    CHECK(rig.count(LineId{2}, LineResult::cancelled) == 0);
+    rig.feed("ok\n");
+
+    rig.session->send_realtime(RealtimeCommand::resume);
+    rig.drain();
+    CHECK(rig.wire->writes().back() == "~");
+    rig.feed("<Run|MPos:1,0,0>\r\n");
+    CHECK(rig.count(LineId{2}, LineResult::transmitted) == 1);
 }
 
 }  // namespace sentinel::machine

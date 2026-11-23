@@ -201,6 +201,9 @@ void MachineService::update_job() {
     }
     const auto current = job_->snapshot();
     const bool done = terminal(current.state);
+    if (current.state == JobState::finalizing || done) {
+        session_.retire_program();
+    }
     if (!control_operation_.empty() && !job_saving_) {
         if (control_succeeded(job_control_, current.state)) {
             finish(control_operation_, Outcome::completed);

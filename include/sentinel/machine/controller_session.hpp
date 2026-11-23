@@ -99,6 +99,7 @@ struct ModesObservation {
 };
 
 struct SettingsObservation {
+    std::uint64_t epoch = 0;
     LineId line{0};
     std::optional<core::Units> report_units;
     std::optional<bool> homing_enabled;
@@ -136,6 +137,7 @@ class ControllerSession {
     void open();
     void close();
     void release_idle_gate();
+    void retire_program();
     void submit_line(LineId line_id, std::string line);
     void submit_command(LineId line_id, ControllerCommand command);
     void request_status(StatusRequestId request);

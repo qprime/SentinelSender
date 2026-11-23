@@ -240,7 +240,7 @@ void MachineService::on_line(const machine::LineEvent& line) {
     if (recovery_.active()) {
         apply_recovery(recovery_.line(line, machine::StatusRequestId{next_status_}, Clock::now()));
     }
-    if (line.line == machine::LineId{0} && line.result != LineResult::queued &&
+    if (line.epoch == epoch_ && line.line == kSettingsLine && line.result != LineResult::queued &&
         line.result != LineResult::transmitted) {
         settings_pending_ = false;
         return;

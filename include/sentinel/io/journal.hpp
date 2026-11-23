@@ -74,6 +74,12 @@ class Journal {
     [[nodiscard]] core::Result<JournalInspection> inspect(std::string_view run_id) const;
 
  private:
+    struct TerminalPublication {
+        std::string name;
+        std::optional<std::string> record;
+        std::string metadata;
+    };
+
     struct VerifiedJournal {
         JournalInspection journal;
         core::Program program;
@@ -87,6 +93,7 @@ class Journal {
                                                                const std::filesystem::path& source,
                                                                std::size_t line_limit,
                                                                const RecoveryOrigin* origin);
+    [[nodiscard]] WriteResult settle_terminal();
     void rotate() const;
     [[nodiscard]] core::Result<core::Program> load_staged(const JournalInspection& result) const;
     core::JobSettings settings_;
@@ -99,6 +106,7 @@ class Journal {
     std::size_t total_lines_ = 0;
     std::size_t sequence_ = 0;
     bool terminal_ = false;
+    std::optional<TerminalPublication> pending_terminal_;
 };
 
 // One operation may be outstanding. A failed reservation performs no disk I/O.
@@ -110,7 +118,8 @@ class JournalWorker {
     using OutageHandler = std::function<void(core::Result<std::optional<core::PreviousOutage>>)>;
     using InspectHandler = std::function<void(core::Result<JournalInspection>)>;
 
-    JournalWorker(const boost::asio::any_io_executor& callbacks, core::JobSettings settings);
+    JournalWorker(const boost::asio::any_io_executor& callbacks, core::JobSettings settings,
+                  FilePublisher publisher = publish_file);
     ~JournalWorker();
 
     JournalWorker(const JournalWorker&) = delete;
