@@ -1,6 +1,7 @@
 #ifndef SENTINEL_MACHINE_CONTROLLER_SESSION_HPP
 #define SENTINEL_MACHINE_CONTROLLER_SESSION_HPP
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -44,6 +45,7 @@ enum class LineResult : std::uint8_t {
     invalid,
     backpressure,
     unavailable,
+    start_evidence_changed,
     cancelled,
     uncertain
 };
@@ -85,6 +87,12 @@ struct StatusObservation {
     StatusReport report;
 };
 
+struct ProgramStartProof {
+    std::uint64_t epoch = 0;
+    std::uint64_t status_sequence = 0;
+    std::chrono::steady_clock::time_point expires_at;
+};
+
 struct LineEvent {
     std::uint64_t epoch = 0;
     LineId line{0};
@@ -103,11 +111,19 @@ struct SettingsObservation {
     LineId line{0};
     std::optional<core::Units> report_units;
     std::optional<bool> homing_enabled;
+    std::array<std::optional<double>, 3> steps_per_mm{};
+    std::optional<double> arc_tolerance_mm;
 };
 
-using SessionEvent =
-    std::variant<SessionChange, SessionNotice, CapabilityObservation, StatusObservation, LineEvent,
-                 Alarm, Startup, ControllerMessage, ModesObservation, SettingsObservation>;
+struct ToolLengthObservation {
+    std::uint64_t epoch;
+    LineId line;
+    double reported_offset;
+};
+
+using SessionEvent = std::variant<SessionChange, SessionNotice, CapabilityObservation,
+                                  StatusObservation, LineEvent, Alarm, Startup, ControllerMessage,
+                                  ModesObservation, SettingsObservation, ToolLengthObservation>;
 
 struct SessionOptions {
     static constexpr std::chrono::seconds kDefaultReplyTimeout{10};
@@ -138,6 +154,7 @@ class ControllerSession {
     void close();
     void release_idle_gate();
     void retire_program();
+    void submit_first_line(LineId line_id, std::string line, ProgramStartProof proof);
     void submit_line(LineId line_id, std::string line);
     void submit_command(LineId line_id, ControllerCommand command);
     void request_status(StatusRequestId request);

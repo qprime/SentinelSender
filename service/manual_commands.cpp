@@ -247,7 +247,11 @@ void MachineService::on_line(const machine::LineEvent& line) {
         settings_pending_ = false;
         return;
     }
-    if (line.line != kManualLine || !controller_operation_ || line.epoch != epoch_) {
+    if (!controller_operation_ || line.epoch != epoch_) {
+        return;
+    }
+    const bool run = controller_operation_->command == Command::run;
+    if (line.line != (run ? run_readback_line_ : kManualLine)) {
         return;
     }
     if (controller_operation_->phase == Phase::cancelling) {
@@ -260,10 +264,15 @@ void MachineService::on_line(const machine::LineEvent& line) {
         }
         return;
     }
-    if (controller_operation_->phase != Phase::reply) {
+    if (controller_operation_->phase != Phase::reply &&
+        controller_operation_->phase != Phase::run_tool_length) {
         return;
     }
     if (line.result == LineResult::acknowledged) {
+        if (run && controller_operation_->phase == Phase::reply) {
+            read_run_tool_length(*controller_operation_);
+            return;
+        }
         controller_operation_->jog_reply_settled = true;
         controller_operation_->phase = Phase::observation;
         controller_operation_->proof_after = next_status_;
@@ -278,7 +287,7 @@ void MachineService::on_line(const machine::LineEvent& line) {
     if (line.controller_error) {
         detail += " " + std::to_string(*line.controller_error);
     }
-    if (controller_operation_->command == Command::run) {
+    if (run) {
         fail_prepared(std::move(detail));
     } else {
         const bool uncertain = line.result == LineResult::uncertain;
@@ -330,9 +339,7 @@ void MachineService::consider_controller_result(const machine::StatusObservation
     if (phase != Phase::observation) {
         return;
     }
-    if (command == Command::run) {
-        start_program(status);
-    } else if (command == Command::unlock || position_reached(status)) {
+    if (command == Command::unlock || position_reached(status)) {
         if (command == Command::home) {
             homed_ = true;
             latest_home_ = setup_revision_;

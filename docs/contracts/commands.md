@@ -9,6 +9,7 @@ build/dev/service/sentinel-service --config sender.toml
 ```sh
 build/dev/cli/sentinel-sender status --json
 build/dev/cli/sentinel-sender discover --json
+build/dev/cli/sentinel-sender home --json
 build/dev/cli/sentinel-sender run ./panel.nc --json
 build/dev/cli/sentinel-sender run ./relief.nc --submit --json
 build/dev/cli/sentinel-sender operation OPERATION_ID --json
@@ -18,7 +19,7 @@ The default Unix socket is `/tmp/sentinel-sender-<uid>/control.sock`. Both
 programs accept `--socket` with the same absolute path. The parent directory
 must be owned by the service user and have mode `0700`. The socket has mode
 `0600`. Run local clients under the service user's account. A
-lock prevents a second service from replacing an active service's socket. The CLI examples use G-code files supplied by the operator.
+lock prevents a second service from replacing an active service's socket. The CLI run examples use G-code files supplied by the operator and an installed profile with a verified travel envelope.
 Only the machine service opens the configured serial device.
 
 ## Command catalog
@@ -38,7 +39,7 @@ acceptance depends on configuration, live state, and required readback. The curr
 | `jog x DISTANCE --feed FEED` | Accepts x, y, or z in millimeters, and mm/min. Requires a homed machine with fresh position and verified signed bounds. One relative jog at a time. Default feed 300 mm/min, capped at 600 mm/min and 30 seconds of nominal travel. GRBL jogs preserve the job's modal state. |
 | `jog-cancel` | Cancels an active jog and checks a fresh Idle. A disconnect of the originating client requests the same cancellation. |
 | `zero [x\|y\|z\|all]` | Sets work zero in the active work coordinate system from Idle. Confirms selected work values by readback. |
-| `run FILE` | Uses a path on the Pi. The service stages the source, queries modal state, and checks fresh Idle before sending the first line. The explicit command authorizes the run. |
+| `run FILE` | Uses a path on the Pi. The service stages the source and checks the whole program against the installed machine's verified travel envelope before sending any program block. The explicit command authorizes the run. |
 | `hold`, `resume` | Communicate with the active job. Hold succeeds on confirmed Hold:0. Resume requires the held run and current controller session. |
 | `stop`, `abort` | Stop asks for a controlled hold and reports uncertainty when the queue could still move. Abort resets GRBL and waits for its restart banner. During a known active home in the current live controller session, explicit abort remains available when status has gone stale. |
 | `checkpoints RUN_ID` | Returns eligible checkpoints newest-first from the durable journal. Use `--before-sequence` for the next page. |
@@ -116,10 +117,28 @@ and verify the active work zero with `zero all` or with `zero x`, `zero y`, and
 and fresh coordinate evidence.
 
 A service restart, controller reset, or a fault that invalidates position
-clears machine reference evidence. Sender checks generated jog and recovery
-moves against a verified machine envelope. Streamed jobs rely on the
-controller's commissioned travel limits and the operator's verified setup.
-Check clearance around stock and clamps at the machine.
+clears machine reference evidence. Use `home` to establish it before `run`.
+Sender checks the sendable blocks from the staged file against the installed
+profile's verified, signed XYZ envelope using the current controller's homed
+Idle position, modal state, and effective work offset. The check includes the
+initial position, the approach to the first target, and the complete sweep of
+every supported arc. Calculated targets and arc extrema must fit after allowing
+for controller report precision, numeric rounding, and step resolution. Sender
+confirms the starting evidence again before streaming. A failed check keeps
+the stream gated. Program-specific failures
+identify the physical source line and travel violations identify the axis.
+
+The GRBL preflight supports G0/G1 motion, planar IJK-center G2/G3 arcs in the
+three principal planes, G20/G21 units, G90/G91 distance
+modes, G91.1 incremental arc centers, and G94 feed. It accepts reselecting the
+active work system, G4 dwell, spindle and coolant controls, and terminal M2/M30.
+Programmed work-system changes, offset changes, machine-coordinate overrides,
+reference moves, helical or radius-format arcs, and other unevaluated commands
+block the run. Arcs also require controller `$12` tolerance evidence and a
+radius that lets Sender bound the controller's interpolation. Generated jog
+and recovery positioning also use the verified envelope.
+The travel check covers machine coordinates. Check stock, tooling, and fixture
+clearance at the machine.
 
 A paused or unresolved queue remains gated. Graceful shutdown requests active
 job termination or jog cancellation and interrupts any recovery in progress.

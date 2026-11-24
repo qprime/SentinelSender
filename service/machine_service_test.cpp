@@ -20,6 +20,7 @@ namespace {
 using namespace std::chrono_literals;
 
 constexpr auto kWait = 12s;
+constexpr double kFixtureTravelMm = 40;
 constexpr auto kStep = 10ms;
 constexpr auto kCheckpointInterval = 1s;
 constexpr auto kCheckpointSchedulingMargin = 200ms;
@@ -66,10 +67,8 @@ class SimulatedGrbl final : public machine::ByteStream {
 
     [[nodiscard]] const Counts& counts() const { return counts_; }
     void use_gd32_reports() { gd32_reports_ = true; }
-    void disable_homing() { homing_enabled_ = false; }
     void reconnect_with_inches() {
         report_inches_ = true;
-        homing_enabled_ = true;
         feed({}, boost::asio::error::connection_reset);
     }
     void defer_first_ack() { delay_first_line_ = true; }
@@ -99,9 +98,9 @@ class SimulatedGrbl final : public machine::ByteStream {
         if (bytes == "$$\n") {
             ++counts_.settings_reads;
             if (report_inches_) {
-                return "$13=1\r\n$22=1\r\nok\r\n";
+                return "$13=1\r\n$22=1\r\n$100=100.000\r\n$101=100.000\r\n$102=100.000\r\nok\r\n";
             }
-            return homing_enabled_ ? "$13=0\r\n$22=1\r\nok\r\n" : "$13=0\r\n$22=0\r\nok\r\n";
+            return "$13=0\r\n$22=1\r\n$100=100.000\r\n$101=100.000\r\n$102=100.000\r\nok\r\n";
         }
         if (bytes == "$G\n") {
             return gd32_reports_ ? "[GC:G0 G54 G17 G21 G90 G94 M5 M M9 T0 F0 S0]\r\nok\r\n"
@@ -109,6 +108,9 @@ class SimulatedGrbl final : public machine::ByteStream {
         }
         if (bytes == "$H\n") {
             ++counts_.homes;
+        }
+        if (bytes == "$#\n") {
+            return "[TLO:0.000]\r\nok\r\n";
         }
         if ((bytes == kFirstLine || bytes == kGd32FirstLine) &&
             std::exchange(delay_first_line_, false)) {
@@ -124,7 +126,6 @@ class SimulatedGrbl final : public machine::ByteStream {
     Counts counts_;
     bool gd32_reports_ = false;
     bool report_inches_ = false;
-    bool homing_enabled_ = true;
     bool delay_first_line_ = false;
     bool first_line_waiting_ = false;
     ReadHandler reader_;
@@ -148,7 +149,10 @@ struct Fixture {
                    .name = "simulated GRBL",
                    .controller = "grbl",
                    .port = {},
-                   .envelope = {}},
+                   .envelope =
+                       core::Envelope{{-kFixtureTravelMm, -kFixtureTravelMm, -kFixtureTravelMm, {}},
+                                      {kFixtureTravelMm, kFixtureTravelMm, 0, {}}},
+                   .envelope_verified = true},
                   make_stream(), std::move(publisher)) {
         std::ofstream(program) << kFirstLine << kSecondLine;
     }
@@ -221,9 +225,13 @@ struct Fixture {
         return request("run", {{"file", program.string()}}, request_id);
     }
 
-    void establish_references() {
-        REQUIRE(await_operation(request("home", Json::object(), "home")).at("outcome") ==
+    void home(std::string_view request_id = "home") {
+        REQUIRE(await_operation(request("home", Json::object(), request_id)).at("outcome") ==
                 "completed");
+    }
+
+    void establish_references() {
+        home();
         REQUIRE(await_operation(request("zero", {{"axis", "all"}}, "zero")).at("outcome") ==
                 "completed");
     }
@@ -252,6 +260,8 @@ TEST_CASE("GD32 mode reports permit checkpoints only after verified home and wor
     SECTION("unverified setup") {}
     if (verified) {
         rig.establish_references();
+    } else {
+        rig.home();
     }
     rig.wire->defer_first_ack();
     const auto run = rig.run("gd32-checkpoint");
@@ -300,6 +310,7 @@ TEST_CASE(
     CHECK(checkpoints.at(0).at("sequence") == 1);
 
     rig.reconcile_controller();
+    rig.home("home-after-reconciliation");
     const auto next = rig.run("next");
     REQUIRE(rig.await_operation(next).at("outcome") == "completed");
     CHECK(next.at("service_id") == first.at("service_id"));
@@ -337,10 +348,8 @@ TEST_CASE(
     "Settings reload after a reconnect during job cleanup and allow homing in the new epoch") {
     std::promise<void> release;
     Fixture rig{pause_staging(release.get_future().share())};
-    rig.wire->disable_homing();
     rig.start();
-    REQUIRE(rig.request("home", Json::object(), "home-before-reconnect").at("outcome") ==
-            "unavailable");
+    rig.home();
 
     const auto run = rig.run("staging");
     REQUIRE(run.at("outcome") == "accepted");
@@ -354,7 +363,7 @@ TEST_CASE(
     const auto state = rig.state();
     CHECK(state.at("epoch") == new_epoch);
     CHECK(state.at("machine_reference") == true);
-    CHECK(rig.wire->counts().homes == 1);
+    CHECK(rig.wire->counts().homes == 2);
     CHECK(rig.wire->counts().settings_reads == 2);
 }
 

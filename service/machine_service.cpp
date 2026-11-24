@@ -95,6 +95,8 @@ void MachineService::shutdown() {
         needs_reset_ = true;
         session_.send_realtime(machine::RealtimeCommand::hold);
         complete_controller(Outcome::uncertain, "service shut down during homing");
+    } else if (controller_operation_ && controller_operation_->command == Command::run) {
+        fail_prepared("service shut down before program transmission");
     }
 }
 
@@ -112,7 +114,8 @@ void MachineService::tick() {
             controller_operation_->phase != Phase::cancelling) {
             cancel_jog();
         } else if (controller_operation_->command == Command::run) {
-            fail_prepared("controller did not confirm job start");
+            fail_prepared(
+                "run requires fresh Idle position, modal state, and work offset evidence");
         } else {
             needs_reset_ = true;
             if (controller_operation_->command == Command::home) {
@@ -483,6 +486,10 @@ void MachineService::on_event(const machine::SessionEvent& event) {
     } else if (const auto* link = std::get_if<machine::SessionChange>(&event)) {
         on_link(*link);
     } else if (const auto* line = std::get_if<machine::LineEvent>(&event)) {
+        if (job_ && line->epoch == epoch_ &&
+            line->result == machine::LineResult::start_evidence_changed) {
+            start_evidence_rejected_ = true;
+        }
         on_line(*line);
     } else if (const auto* notice = std::get_if<machine::SessionNotice>(&event)) {
         on_notice(*notice);
@@ -492,12 +499,23 @@ void MachineService::on_event(const machine::SessionEvent& event) {
         if (observed->epoch == epoch_ && observed->line == kSettingsLine && settings_pending_) {
             report_units_ = observed->report_units;
             homing_enabled_ = observed->homing_enabled;
+            steps_per_mm_ = observed->steps_per_mm;
+            arc_tolerance_mm_ = observed->arc_tolerance_mm;
         }
     } else if (const auto* observed = std::get_if<machine::ModesObservation>(&event)) {
         recovery_.modes(*observed);
         if (observed->epoch == epoch_ && controller_operation_ &&
-            controller_operation_->command == Command::run) {
+            controller_operation_->command == Command::run &&
+            observed->line == run_readback_line_) {
             modes_ = observed->modes;
+        }
+    } else if (const auto* observed = std::get_if<machine::ToolLengthObservation>(&event)) {
+        if (observed->epoch == epoch_ && controller_operation_ && report_units_ &&
+            controller_operation_->command == Command::run &&
+            observed->line == run_readback_line_) {
+            tool_length_mm_ =
+                core::normalize_coordinates({0, 0, observed->reported_offset, {}}, *report_units_)
+                    .z_mm;
         }
     } else if (const auto* capability = std::get_if<machine::CapabilityObservation>(&event)) {
         capabilities_ = capability->capabilities;
@@ -526,9 +544,12 @@ void MachineService::on_status(const machine::StatusObservation& status) {
     if (state == ControllerState::idle) {
         alarm_.reset();
     }
-    if (controller_operation_ && status.request &&
-        status.request->value >= controller_operation_->proof_after) {
-        consider_controller_result(status);
+    if (controller_operation_) {
+        if (controller_operation_->command == Command::run) {
+            observe_run_start(*controller_operation_, status);
+        } else if (status.request && status.request->value >= controller_operation_->proof_after) {
+            consider_controller_result(status);
+        }
     }
     if (recovery_.active()) {
         apply_recovery(recovery_.status(status, recovery_evidence(Clock::now())));
@@ -553,6 +574,8 @@ void MachineService::on_link(const machine::SessionChange& change) {
     status_.reset();
     poll_.reset();
     report_units_.reset();
+    steps_per_mm_ = {};
+    arc_tolerance_mm_.reset();
     homing_enabled_.reset();
     settings_pending_ = false;
     next_settings_ = {};
@@ -592,6 +615,8 @@ void MachineService::on_notice(const machine::SessionNotice& notice) {
         if (notice.reason == machine::SessionReason::status_timeout) {
             if (recovery_.active()) {
                 fail_recovery("controller stopped returning correlated status during recovery");
+            } else if (controller_operation_ && controller_operation_->command == Command::run) {
+                fail_prepared("controller stopped returning fresh correlated position evidence");
             } else if (!controller_operation_ && !job_) {
                 session_.close();
             }
@@ -603,8 +628,10 @@ void MachineService::on_alarm(const machine::Alarm& alarm) {
     alarm_ = alarm.code;
     invalidate_reference();
     fail_recovery("controller alarm " + std::to_string(alarm.code));
-    if (controller_operation_ && controller_operation_->command != Command::run &&
-        controller_operation_->phase != Phase::resetting) {
+    if (controller_operation_ && controller_operation_->command == Command::run) {
+        fail_prepared("controller alarm " + std::to_string(alarm.code) +
+                      " invalidated run evidence");
+    } else if (controller_operation_ && controller_operation_->phase != Phase::resetting) {
         needs_reset_ = true;
         complete_controller(Outcome::interrupted, "controller alarm " + std::to_string(alarm.code));
     }

@@ -128,6 +128,34 @@ struct Harness {
 
 }  // namespace
 
+TEST_CASE("The first program write requires the confirmed status until dispatch") {
+    Harness rig;
+    rig.open();
+    rig.wire->stall();
+    rig.session->request_status(StatusRequestId{1});
+    rig.drain();
+    rig.feed(kIdle);
+    const auto confirmed = rig.last<StatusObservation>();
+    REQUIRE(confirmed.request);
+    rig.session->submit_first_line(
+        LineId{1}, "G0X1",
+        {confirmed.epoch, confirmed.sequence, confirmed.observed_at + std::chrono::seconds{1}});
+    rig.drain();
+    CHECK(rig.count(LineId{1}, LineResult::queued) == 0);
+
+    SECTION("a newer Idle observation supersedes the checked one") {
+        rig.feed("<Idle|MPos:1,-20,20,0>\r\n");
+    }
+    SECTION("a hold vetoes a first block waiting for the serial writer") {
+        rig.session->send_realtime(RealtimeCommand::hold);
+        rig.drain();
+    }
+    rig.wire->finish_write(1);
+    rig.drain();
+    CHECK(std::ranges::find(rig.wire->writes(), "G0X1\n") == rig.wire->writes().end());
+    CHECK(rig.count(LineId{1}, LineResult::start_evidence_changed) == 1);
+}
+
 TEST_CASE("Connection reads status and identity before admitting program lines") {
     Harness rig;
     rig.session->open();

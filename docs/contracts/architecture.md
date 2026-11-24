@@ -41,11 +41,11 @@ The CLI builds requests and renders JSON, text or progress. The service validate
 
 ## Program and replay
 
-`parse_program` validates sendable G-code and keeps its original source line numbers. `prepare_replay` uses the saved modal state and completed prefix to prepare the replay suffix, including reduced feed when soft resume is selected. [Program parser](../../core/program.cpp) · [Replay preparation](../../core/replay.cpp)
+`parse_program` validates sendable G-code and keeps its original source line numbers. `check_program_travel` evaluates those blocks with the starting coordinate evidence and verified machine envelope. `prepare_replay` uses the saved modal state and completed prefix to prepare the replay suffix, including reduced feed when soft resume is selected. [Program parser](../../core/program.cpp) · [Travel check](../../core/preflight.cpp) · [Replay preparation](../../core/replay.cpp)
 
 ## Job execution
 
-`MachineService::run` stages the program and `start_program` hands it to `Job` once the controller is ready. The job engine decides which lines to offer, tracks transmitted, accepted and confirmed-completed progress, and emits actions for the service to carry out. Start at `Job::advance` for streaming and checkpoint timing, `Job::on_status` for hold and completion evidence, and `MachineService::on_job_action` for the handoff to the session or journal. [Job engine](../../machine/job.cpp) · [Service job commands](../../service/job_commands.cpp) · [Job state invariants](../invariants/state_machine.md)
+`MachineService::run` stages the program, gathers starting evidence, and checks travel on a worker. `start_program` hands the checked program to `Job` after confirming the evidence again. The controller session checks that confirmation at the first write. The job engine decides which lines to offer, tracks transmitted, accepted and confirmed-completed progress, and emits actions for the service to carry out. Start at `Job::advance` for streaming and checkpoint timing, `Job::on_status` for hold and completion evidence, and `MachineService::on_job_action` for the handoff to the session or journal. [Job engine](../../machine/job.cpp) · [Service job commands](../../service/job_commands.cpp) · [Job state invariants](../invariants/state_machine.md)
 
 ### A run from request to completion
 
@@ -54,17 +54,21 @@ sequenceDiagram
     participant Client
     participant Service
     participant Journal as Journal worker
+    participant Travel as Travel check worker
     participant Job as Job engine
     participant Session as Controller session
     Client->>Service: Submit run
     Service->>Journal: Stage and validate program
     Journal-->>Service: Prepared job
-    Service->>Session: Read modes and request fresh Idle
+    Service->>Session: Read modes and request fresh Idle position and offset
     Session-->>Service: Controller evidence
+    Service->>Travel: Check staged blocks against the installed envelope
+    Travel-->>Service: Travel result
+    Service->>Session: Confirm starting evidence again
     Service->>Job: Start program
-    loop Stream within the controller receive window
+    loop Stream one acknowledged block at a time
         Job-->>Service: Offer program lines
-        Service->>Session: Submit lines
+        Service->>Session: Submit line with starting evidence on first dispatch
         Session-->>Service: Ordered acknowledgments
         Service->>Job: Deliver line results
     end
@@ -99,7 +103,7 @@ The optional NUT monitor supplies UPS readings. The power policy evaluates those
 
 - The machine service serializes decisions for one machine. The controller session owns controller reads and writes. Clients, recovery and power handling submit work through the service.
 - The job engine and recovery workflow emit actions. The service applies them, and the controller session enforces wire order and buffer limits.
-- Journal writes and NUT polling run outside the controller I/O path. Client display and event polling also stay outside that path.
+- Journal writes, travel analysis, and NUT polling run outside the controller I/O path. Client display and event polling also stay outside that path.
 - Run IDs tie operations and journals together. Controller epochs distinguish current evidence from observations made before a reset or disconnect.
 
 See the [system invariants](../invariants/README.md) for behavioral guarantees and [build and verify](../cpp-build.md#verify-a-change) for test evidence.

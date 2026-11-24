@@ -1,6 +1,8 @@
 #include "sentinel/machine/controller_session.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <deque>
 #include <string_view>
 #include <utility>
@@ -18,6 +20,7 @@ using ErrorCode = boost::system::error_code;
 constexpr std::size_t kMaximumWindow = 65535;
 constexpr std::size_t kControlQueueLimit = 8;
 constexpr auto kHomeReplyTimeout = std::chrono::milliseconds{90000};
+constexpr std::string_view kStepsSettingPrefix{"$100="};
 
 enum class Probe : std::uint8_t { initial_status, identity, ready_status, complete };
 enum class WriteKind : std::uint8_t { status, hold, resume, reset, identity, program, jog_cancel };
@@ -33,6 +36,7 @@ struct PendingLine {
     std::optional<Clock::time_point> deadline;
     bool uncertain = false;
     std::optional<ControllerCommand> command;
+    std::optional<ProgramStartProof> start_proof;
 };
 
 struct Deadline {
@@ -58,6 +62,19 @@ bool is_program_line(std::string_view line) {
         return (byte == '\t' || (byte >= ' ' && byte <= '~')) && byte != '!' && byte != '~' &&
                byte != '?' && byte != '$';
     });
+}
+
+std::optional<double> read_decimal(std::string_view value) {
+    if (value.empty()) {
+        return std::nullopt;
+    }
+    double number{};
+    const auto* end = std::to_address(value.end());
+    const auto parsed = std::from_chars(value.data(), end, number, std::chars_format::fixed);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(number)) {
+        return std::nullopt;
+    }
+    return number;
 }
 
 char realtime_byte(WriteKind kind) {
@@ -114,6 +131,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         alarm_clear_acknowledged_ = false;
         paused_ = false;
         program_retired_ = false;
+        guarded_program_ = false;
         controller_state_ = ControllerState::unknown;
         change(SessionState::probing);
         arm_transport_timeout();
@@ -139,6 +157,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             pending_.empty()) {
             paused_ = false;
             program_retired_ = false;
+            guarded_program_ = false;
         }
     }
 
@@ -169,6 +188,11 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             publish_line(line_id, LineResult::unavailable);
             return;
         }
+        // A rejected block can leave GRBL in a different coordinate or motion state.
+        if (guarded_program_ && !pending_.empty()) {
+            publish_line(line_id, LineResult::backpressure);
+            return;
+        }
         if (line.size() > options_.max_line_bytes || !is_program_line(line) ||
             std::ranges::any_of(
                 pending_, [line_id](const PendingLine& item) { return item.line_id == line_id; })) {
@@ -176,6 +200,18 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             return;
         }
         enqueue(line_id, line, std::nullopt);
+    }
+
+    void submit_first_line(LineId line_id, const std::string& line, ProgramStartProof proof) {
+        if (!start_proof_current(proof) || !pending_.empty()) {
+            publish_line(line_id, LineResult::start_evidence_changed);
+            return;
+        }
+        if (line.size() > options_.max_line_bytes || !is_program_line(line)) {
+            publish_line(line_id, LineResult::invalid);
+            return;
+        }
+        enqueue(line_id, line, std::nullopt, proof);
     }
 
     void submit_command(LineId line_id, ControllerCommand command) {
@@ -189,15 +225,17 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         if (const auto bytes = encode_command(command);
             bytes && bytes->size() <= options_.max_line_bytes) {
             modes_.reset();
-            settings_ = SettingsObservation{epoch_, line_id, std::nullopt, std::nullopt};
+            tool_length_.reset();
+            settings_ =
+                SettingsObservation{epoch_, line_id, std::nullopt, std::nullopt, {}, std::nullopt};
             enqueue(line_id, *bytes, command);
         } else {
             publish_line(line_id, LineResult::invalid);
         }
     }
 
-    void enqueue(LineId line_id, const std::string& line,
-                 std::optional<ControllerCommand> command) {
+    void enqueue(LineId line_id, const std::string& line, std::optional<ControllerCommand> command,
+                 std::optional<ProgramStartProof> proof = std::nullopt) {
         const auto bytes = line.size() + 1;
         if (window_ && bytes > *window_) {
             publish_line(line_id, LineResult::invalid);
@@ -207,9 +245,11 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             publish_line(line_id, LineResult::backpressure);
             return;
         }
-        pending_.push_back(PendingLine{line_id, line + '\n', std::nullopt, false, command});
+        pending_.push_back(PendingLine{line_id, line + '\n', std::nullopt, false, command, proof});
         reserved_ += bytes;
-        publish_line(line_id, LineResult::queued);
+        if (!proof) {
+            publish_line(line_id, LineResult::queued);
+        }
         pump();
     }
 
@@ -237,6 +277,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             case RealtimeCommand::hold:
                 cancel_queued_home();
                 paused_ = true;
+                last_hold_sequence_ = sequence_;
                 std::erase_if(controls_, [](const ControlWrite& item) {
                     return item.kind == WriteKind::resume || item.kind == WriteKind::hold;
                 });
@@ -458,7 +499,19 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         if (command && std::holds_alternative<Home>(*command) && status_pending_) {
             return;
         }
-        if (!can_write(*next)) {
+        if (const auto proof = next->start_proof) {
+            if (!start_proof_current(*proof)) {
+                const auto line_id = next->line_id;
+                reserved_ -= next->bytes.size();
+                pending_.erase(next);
+                publish_line(line_id, LineResult::start_evidence_changed);
+                return;
+            }
+            paused_ = false;
+            program_retired_ = false;
+            guarded_program_ = true;
+            publish_line(next->line_id, LineResult::queued);
+        } else if (!can_write(*next)) {
             reject_stale_command(next);
             return;
         }
@@ -472,6 +525,13 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         }
         writing_line_ = next->line_id;
         write(WriteKind::program, next->bytes);
+    }
+
+    bool start_proof_current(const ProgramStartProof& proof) const {
+        return state_ == SessionState::ready && controller_state_ == ControllerState::idle &&
+               !reset_pending_ && status_reliable_ && !status_pending_ && proof.epoch == epoch_ &&
+               proof.status_sequence == sequence_ && proof.status_sequence > last_hold_sequence_ &&
+               Clock::now() <= proof.expires_at;
     }
 
     void reject_stale_command(const std::deque<PendingLine>::iterator& next) {
@@ -568,6 +628,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             events_(ModesObservation{epoch_, line_id, *modes_});
         } else if (std::holds_alternative<ReadSettings>(command)) {
             events_(settings_);
+        } else if (std::holds_alternative<ReadToolLength>(command) && tool_length_) {
+            events_(ToolLengthObservation{epoch_, line_id, *tool_length_});
         } else if (std::holds_alternative<Home>(command) ||
                    std::holds_alternative<Unlock>(command)) {
             alarm_clear_acknowledged_ = true;
@@ -657,6 +719,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             update_capabilities(capabilities_, info);
         } else if (awaiting_command<ReadModes>() && info.key == "GC") {
             modes_ = parse_modes({.words = info.value, .firmware = capabilities_.version});
+        } else if (awaiting_command<ReadToolLength>() && info.key == "TLO") {
+            tool_length_ = read_decimal(info.value);
         }
     }
 
@@ -681,6 +745,18 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
                 settings_.report_units = text.ends_with('1') ? core::Units::inch : core::Units::mm;
             } else if (text == "$22=0" || text == "$22=1") {
                 settings_.homing_enabled = text.ends_with('1');
+            } else if (constexpr std::string_view setting{"$12="}; text.starts_with(setting)) {
+                const auto value = read_decimal(text.substr(setting.size()));
+                settings_.arc_tolerance_mm = value && *value >= 0 ? value : std::nullopt;
+            } else if (text.starts_with("$10") && text.size() > kStepsSettingPrefix.size() &&
+                       text[4] == '=' && text[3] >= '0' && text[3] <= '2') {
+                const auto axis = static_cast<std::size_t>(text[3] - '0');
+                const auto steps = read_decimal(text.substr(kStepsSettingPrefix.size()));
+                if (steps && *steps > 0 && std::isfinite(1 / *steps)) {
+                    settings_.steps_per_mm.at(axis) = steps;
+                } else {
+                    settings_.steps_per_mm.at(axis).reset();
+                }
             }
         }
         events_(std::move(message));
@@ -758,10 +834,12 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     std::optional<LineId> writing_line_;
     std::optional<StatusRequestId> status_request_;
     std::optional<core::ModalState> modes_;
+    std::optional<double> tool_length_;
     SettingsObservation settings_;
     std::size_t reserved_ = 0;
     std::uint64_t epoch_ = 0;
     std::uint64_t sequence_ = 0;
+    std::uint64_t last_hold_sequence_ = 0;
     SessionState state_ = SessionState::disconnected;
     ControllerState controller_state_ = ControllerState::unknown;
     Probe probe_ = Probe::initial_status;
@@ -769,6 +847,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     bool writing_ = false;
     bool paused_ = false;
     bool program_retired_ = false;
+    bool guarded_program_ = false;
     bool identifying_ = false;
     bool status_pending_ = false;
     bool reset_pending_ = false;
@@ -799,6 +878,13 @@ void ControllerSession::release_idle_gate() {
 
 void ControllerSession::retire_program() {
     state_->post([](State& state) { state.retire_program(); });
+}
+
+void ControllerSession::submit_first_line(LineId line_id, std::string line,
+                                          ProgramStartProof proof) {
+    state_->post([line_id, line = std::move(line), proof](State& state) {
+        state.submit_first_line(line_id, line, proof);
+    });
 }
 
 void ControllerSession::submit_line(LineId line_id, std::string line) {

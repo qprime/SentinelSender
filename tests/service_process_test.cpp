@@ -181,6 +181,12 @@ class TestController {
     }
     void report_position(bool enabled) { report_position_ = enabled; }
     void report_offset_z(int offset) { offset_z_ = offset; }
+    void report_offset_x(int offset) { offset_x_ = offset; }
+    void report_offset_y(int offset) { offset_y_ = offset; }
+    void accept_program() { accept_program_ = true; }
+    void reject_next_program_block() { reject_program_block_ = true; }
+    void change_offset_during_confirmation() { change_offset_on_modes_ = true; }
+    void report_intermittent_offset() { intermittent_offset_ = true; }
 
     struct WireLine {
         std::string text;
@@ -190,6 +196,11 @@ class TestController {
     [[nodiscard]] std::vector<WireLine> recovery_trace() const {
         const std::scoped_lock lock{trace_mutex_};
         return trace_;
+    }
+
+    [[nodiscard]] std::vector<std::string> program_trace() const {
+        const std::scoped_lock lock{trace_mutex_};
+        return program_trace_;
     }
 
  private:
@@ -239,8 +250,12 @@ class TestController {
         }
         auto line = "<" + std::string(state_name());
         if (report_position_) {
-            line += "|MPos:" + std::to_string(x_) + ',' + std::to_string(y_) + ',' +
-                    std::to_string(z_) + "|WCO:0,0," + std::to_string(offset_z_.load());
+            line +=
+                "|MPos:" + std::to_string(x_) + ',' + std::to_string(y_) + ',' + std::to_string(z_);
+            if (!std::exchange(omit_next_offset_, false)) {
+                line += "|WCO:" + std::to_string(offset_x_.load()) + ',' +
+                        std::to_string(offset_y_.load()) + ',' + std::to_string(offset_z_.load());
+            }
         }
         reply(line + ">\r\n");
     }
@@ -314,12 +329,29 @@ class TestController {
     }
 
     void execute_line() {
+        if (!line_.starts_with('$')) {
+            const std::scoped_lock lock{trace_mutex_};
+            program_trace_.push_back(line_);
+        }
+        if (!line_.starts_with('$') && reject_program_block_.exchange(false)) {
+            reply("error:20\r\n");
+            return;
+        }
         if (line_ == "$I") {
             reply("[VER:1.1h.20190825:]\r\n[OPT:V,15,128]\r\n");
         } else if (line_ == "$$") {
-            reply("$13=0 (report inches,bool)\r\n$22=1 (home cycle,bool)\r\n");
+            reply(
+                "$12=0.002\r\n$13=0 (report inches,bool)\r\n$22=1 (home cycle,bool)\r\n"
+                "$100=100.000 (x steps/mm)\r\n$101=100.000\r\n$102=100.000\r\n");
         } else if (line_ == "$G") {
+            ++mode_reads_;
+            omit_next_offset_ = intermittent_offset_;
+            if (mode_reads_ == 2 && change_offset_on_modes_) {
+                ++offset_x_;
+            }
             reply("[GC:G0 G54 G17 G20 G91 G94 M5 M9 T0 F10 S0]\r\n");
+        } else if (line_ == "$#") {
+            reply("[TLO:0.000]\r\n");
         } else if (line_ == "$H") {
             ++homes_;
             if (silence_home_.exchange(false)) {
@@ -335,6 +367,9 @@ class TestController {
             state_ = State::jog;
         } else if (line_.starts_with("G1X")) {
             trace_line();
+            ++program_lines_;
+            state_ = State::run;
+        } else if (accept_program_) {
             ++program_lines_;
             state_ = State::run;
         } else if (!line_.starts_with("G10L20P0") && !recovery_command()) {
@@ -387,7 +422,15 @@ class TestController {
     double x_ = 0;
     double y_ = 0;
     double z_ = kHomeZ;
+    std::atomic_int offset_x_{0};
+    std::atomic_int offset_y_{0};
     std::atomic_int offset_z_{kHomeZ};
+    std::atomic_bool accept_program_{false};
+    std::atomic_bool reject_program_block_{false};
+    std::atomic_bool change_offset_on_modes_{false};
+    std::atomic_bool intermittent_offset_{false};
+    bool omit_next_offset_ = false;
+    unsigned mode_reads_ = 0;
     std::atomic_bool report_position_{true};
     std::atomic_bool suppress_status_{false};
     std::atomic_bool silence_home_{false};
@@ -396,6 +439,7 @@ class TestController {
     std::optional<Clock::time_point> home_ready_;
     mutable std::mutex trace_mutex_;
     std::vector<WireLine> trace_;
+    std::vector<std::string> program_trace_;
     std::atomic_uint program_lines_{0};
     std::atomic_uint cancellations_{0};
     std::atomic_uint homes_{0};
@@ -473,19 +517,22 @@ struct Fixture {
     Path config = root / "settings.toml";
     std::unique_ptr<Process> service;
     std::string machine_config;
+    std::string envelope;
 
     struct MachineConfig {
         std::string_view text;
+        std::string_view envelope =
+            "verified=true\nx_min=-20\nx_max=20\ny_min=-20\ny_max=20\nz_min=-20\nz_max=0\n";
     };
 
     explicit Fixture(std::string_view power_config = {}) : Fixture(MachineConfig{}, power_config) {}
 
     explicit Fixture(MachineConfig machine, std::string_view power_config = {})
-        : machine_config(machine.text) {
+        : machine_config(machine.text), envelope(machine.envelope) {
         std::ofstream(config)
             << "[job]\nmachine_profile='machine.toml'\njournal_root='jobs'\ncheckpoint_seconds=0\n"
             << power_config;
-        std::ofstream(program) << "; Program fixture\nG1X2\n";
+        std::ofstream(program) << "; Program fixture\nG1X2G21G90F100\n";
         start();
     }
 
@@ -498,10 +545,8 @@ struct Fixture {
     void start() {
         std::ofstream(root / "machine.toml")
             << "[machine]\nid='test'\nname='GRBL test fixture'\ncontroller='grbl'\nport='"
-            << controller->port()
-            << "'\n[envelope]\nverified=true\nx_min=-20\nx_max=20\ny_min=-20\ny_max=20\nz_min=-"
-               "20\nz_max=0\n"
-            << machine_config;
+            << controller->port() << "'\n[envelope]\n"
+            << envelope << machine_config;
         service = spawn_service("service");
         eventually([this] {
             try {
@@ -552,9 +597,16 @@ void hold_and_resume(io::LocalClient& observer) {
     CHECK(resume.at("outcome") == "completed");
 }
 
+void home(io::LocalClient& observer) {
+    REQUIRE(
+        wait_operation(observer, request(observer, "home", Json::object(), "home")).at("outcome") ==
+        "completed");
+}
+
 TEST_CASE("Two CLI clients share one service, deduplicate a run and observe durable completion") {
     Fixture rig;
     auto observer = rig.client();
+    home(*observer);
     const std::vector<std::string> run{"--submit", "--request-id", "operator-run", "run",
                                        rig.program.string()};
     const auto submitted = rig.cli(run);
@@ -578,8 +630,7 @@ TEST_CASE("Two CLI clients share one service, deduplicate a run and observe dura
 }
 
 void home_and_zero(const Fixture& rig, io::LocalClient& observer) {
-    const auto home = wait_operation(observer, request(observer, "home", Json::object(), "home"));
-    CHECK(home.at("outcome") == "completed");
+    home(observer);
     CHECK(rig.controller->homes() == 1);
     const auto zero =
         wait_operation(observer, request(observer, "zero", {{"axis", "all"}}, "zero"));
@@ -607,6 +658,8 @@ TEST_CASE("Home, work zero and a bounded jog share status while disconnect cance
 
 TEST_CASE("A waiting CLI displays passive progress and exits cleanly") {
     Fixture rig;
+    auto observer = rig.client();
+    home(*observer);
     const auto output = rig.root / "display.out";
     const auto errors = rig.root / "display.err";
     Process client(
@@ -633,6 +686,8 @@ TEST_CASE("Unlock clears the controller alarm without verifying a machine refere
 
 TEST_CASE("A restarted service rejects stale request identities and leaves jobs stopped") {
     Fixture rig;
+    auto before_restart = rig.client();
+    home(*before_restart);
     const auto submitted =
         rig.cli({"--submit", "--request-id", "previous-run", "run", rig.program.string()});
     REQUIRE(submitted.status == 0);
@@ -846,6 +901,7 @@ Json start_power_job(Fixture& rig, io::LocalClient& observer) {
     eventually([&] {
         return request(observer, "status").at("state").at("power").at("allows_new_motion") == true;
     });
+    home(observer);
     const auto accepted =
         request(observer, "run", {{"file", rig.program.string()}}, "power-test-run");
     REQUIRE(accepted.at("outcome") == "accepted");
@@ -942,13 +998,109 @@ TEST_CASE("A stalled UPS query reports unavailable while the controller can stil
 
 TEST_CASE("Controller error produces nonzero exit and one JSON response") {
     Fixture rig;
-    std::ofstream(rig.program) << "G123\n";
+    auto observer = rig.client();
+    home(*observer);
+    std::ofstream(rig.program) << "G1X2G21G90F100\nG1X3\n";
+    rig.controller->reject_next_program_block();
     const auto rejected = rig.cli({"run", rig.program.string()});
     CHECK(rejected.status != 0);
     CHECK(rejected.errors.empty());
     const auto outcome = Json::parse(rejected.output);
     CHECK(outcome.at("outcome") == "failed");
-    CHECK(outcome.at("reason").get<std::string>().find("source line 1") != std::string::npos);
+    CHECK(outcome.at("reason") == "controller rejected source line 1");
+    CHECK(rig.controller->program_trace() == std::vector<std::string>{"G1X2G21G90F100"});
+}
+
+TEST_CASE("A staged Mill UI drill file is checked before the first program block", "[preflight]") {
+    // The unmodified export parks 100 mm above work zero. These are simulator bounds.
+    constexpr std::string_view bounds =
+        "verified=true\nx_min=0\nx_max=60\ny_min=0\ny_max=200\nz_min=-130\nz_max=0\n";
+    Fixture rig{Fixture::MachineConfig{.text = {}, .envelope = bounds}};
+    auto observer = rig.client();
+    home(*observer);
+    rig.controller->accept_program();
+    rig.controller->report_intermittent_offset();
+    constexpr int programmed_xy_offset = 5;
+    constexpr int programmed_z_offset = -105;
+    rig.controller->report_offset_x(programmed_xy_offset);
+    rig.controller->report_offset_y(programmed_xy_offset);
+    rig.controller->report_offset_z(programmed_z_offset);
+    rig.controller->release_job();
+
+    // mill_ui 979a76f4, calibration_coupon/output/drill-6.35mm.nc.
+    const Path program = Path{SENTINEL_TEST_SOURCE_DIR} / "tests" / "fixtures" / "programs" /
+                         "mill_ui_calibration_drill.nc";
+    const auto exported = read_file(program);
+    const auto parsed = core::parse_program(exported, machine::SessionOptions::kDefaultLineBytes);
+    REQUIRE(std::holds_alternative<core::Program>(parsed));
+    const auto& lines = std::get<core::Program>(parsed).lines;
+    const auto done = rig.cli({"run", program.string()});
+    REQUIRE(done.status == 0);
+    const auto result = Json::parse(done.output);
+    REQUIRE(result.at("outcome") == "completed");
+    const auto run_id = result.at("run_id").get<std::string>();
+    CHECK(read_file(rig.root / "jobs" / run_id / "program.nc") == exported);
+    const auto wire = rig.controller->program_trace();
+    REQUIRE(wire.size() == lines.size());
+    CHECK(std::ranges::equal(wire, lines, {}, std::identity{}, &core::ProgramLine::text));
+
+    rig.controller->report_offset_x(-programmed_xy_offset);
+    const auto failed = wait_operation(
+        *observer, request(*observer, "run", {{"file", program.string()}}, "shifted-offset"));
+    CHECK(failed.at("outcome") == "failed");
+    CHECK(failed.at("reason") == "source line 37: axis X outside the verified machine envelope");
+    CHECK(rig.controller->program_trace() == wire);
+}
+
+TEST_CASE("Preflight failures leave the entire program off the wire", "[preflight]") {
+    Fixture rig;
+    auto observer = rig.client();
+    home(*observer);
+    std::string_view reason;
+    SECTION("an arc crosses a limit between two in-range targets") {
+        std::ofstream(rig.program) << "G21G90G17\nG0X-15Y-6\nG2X-15Y6I0J6F100\n";
+        reason = "source line 3: axis X outside the verified machine envelope during arc sweep";
+    }
+    SECTION("a coordinate change cannot be evaluated") {
+        std::ofstream(rig.program) << "G21G90\nG0X1\nG92X0\n";
+        reason = "source line 3: cannot evaluate word G92";
+    }
+    SECTION("the controller omits position from its Idle reports") {
+        rig.controller->report_position(false);
+        reason = "run requires fresh controller position evidence";
+    }
+    SECTION("the offset changes after the geometry check") {
+        rig.controller->change_offset_during_confirmation();
+        reason = "starting position or work offset changed before program transmission";
+    }
+    const auto failed = wait_operation(
+        *observer, request(*observer, "run", {{"file", rig.program.string()}}, "blocked"));
+    CHECK(failed.at("outcome") == "failed");
+    CHECK(failed.at("reason") == reason);
+    CHECK(rig.controller->program_trace().empty());
+}
+
+TEST_CASE("A run requires both a verified envelope and a current home", "[preflight]") {
+    constexpr std::string_view unverified =
+        "verified=false\nx_min=-20\nx_max=20\ny_min=-20\ny_max=20\nz_min=-20\nz_max=0\n";
+    SECTION("a configured but unverified envelope blocks a homed run") {
+        Fixture rig{Fixture::MachineConfig{.text = {}, .envelope = unverified}};
+        auto observer = rig.client();
+        home(*observer);
+        const auto rejected = rig.cli({"run", rig.program.string()});
+        CHECK(rejected.status != 0);
+        CHECK(Json::parse(rejected.output).at("reason") ==
+              "run requires a verified machine envelope");
+        CHECK(rig.controller->program_trace().empty());
+    }
+    SECTION("a verified envelope still requires a current home") {
+        Fixture rig;
+        const auto rejected = rig.cli({"run", rig.program.string()});
+        CHECK(rejected.status != 0);
+        CHECK(Json::parse(rejected.output).at("reason") ==
+              "run requires a homed machine and verified report units");
+        CHECK(rig.controller->program_trace().empty());
+    }
 }
 
 constexpr std::string_view kRecoveryConfig =

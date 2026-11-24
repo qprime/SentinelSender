@@ -6,13 +6,16 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <stop_token>
 #include <string>
 
 #include <boost/asio/steady_timer.hpp>
+#include <boost/asio/thread_pool.hpp>
 #include <nlohmann/json.hpp>
 
 #include "recovery_workflow.hpp"
 #include "sentinel/core/commands.hpp"
+#include "sentinel/core/preflight.hpp"
 #include "sentinel/io/journal.hpp"
 #include "sentinel/io/local_ipc.hpp"
 #include "sentinel/io/nut_monitor.hpp"
@@ -56,7 +59,9 @@ struct Operation {
 enum class Phase : std::uint8_t {
     staging,
     reply,
+    run_tool_length,
     observation,
+    checking_travel,
     cancelling,
     resetting,
     closing_stage
@@ -121,6 +126,16 @@ class MachineService {
     void cancel_jog(std::string operation_id = {});
     [[nodiscard]] Json run(const Request& request, ClientId client);
     void on_prepared(core::Result<core::PreparedJob> result);
+    void read_run_modes(ControllerOperation& operation);
+    void read_run_tool_length(ControllerOperation& operation);
+    void observe_run_start(ControllerOperation& operation,
+                           const machine::StatusObservation& status);
+    void confirm_run_start(ControllerOperation& operation, const machine::StatusObservation& status,
+                           core::PositionFrames observed);
+    void check_run_travel(ControllerOperation& operation, core::PreparedJob& prepared,
+                          const core::Envelope& envelope, core::PreflightStart start);
+    void on_travel_checked(std::string_view operation_id, core::Program program,
+                           const std::optional<core::Failure>& failure);
     void start_program(const machine::StatusObservation& status);
     void fail_prepared(std::string reason);
     void on_job_action(machine::JobAction action);
@@ -176,13 +191,20 @@ class MachineService {
     std::deque<Json> event_log_;
     std::optional<ControllerOperation> controller_operation_;
     std::optional<core::PreparedJob> prepared_;
+    std::optional<core::PreflightStart> preflight_start_;
+    std::stop_source preflight_stop_{std::nostopstate};
+    std::optional<machine::ProgramStartProof> first_program_write_;
     std::optional<OffsetObservation> recovery_offset_;
     std::optional<machine::Job> job_;
     std::optional<core::SoftResume> job_soft_resume_;
     std::optional<machine::StatusObservation> status_;
     std::optional<machine::StatusRequestId> poll_;
     std::optional<core::Units> report_units_;
+    std::array<std::optional<double>, 3> steps_per_mm_{};
+    std::optional<double> arc_tolerance_mm_;
     std::optional<core::ModalState> modes_;
+    std::optional<double> tool_length_mm_;
+    machine::LineId run_readback_line_{0};
     std::optional<unsigned> alarm_;
     std::optional<bool> homing_enabled_;
     machine::ControllerCapabilities capabilities_;
@@ -219,6 +241,8 @@ class MachineService {
     bool job_saving_ = false;
     bool shutting_down_ = false;
     bool needs_reset_ = false;
+    bool start_evidence_rejected_ = false;
+    boost::asio::thread_pool preflight_worker_{1};
 };
 
 }  // namespace sentinel::service

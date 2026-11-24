@@ -42,6 +42,8 @@ struct ModalState {
     std::optional<Spindle> spindle;
     bool supported = true;
     bool feed_per_minute = false;
+
+    bool operator==(const ModalState&) const = default;
 };
 
 struct Coordinates {

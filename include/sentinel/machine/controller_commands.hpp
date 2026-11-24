@@ -25,6 +25,7 @@ struct WorkZero {
     Axis axis = Axis::all;
 };
 struct ReadModes {};
+struct ReadToolLength {};
 struct ReadSettings {};
 struct RecoveryContext {
     int work_system = 0;
@@ -43,8 +44,8 @@ struct RestoreProgramModes {
     core::ModalState modes;
 };
 using ControllerCommand =
-    std::variant<Home, Unlock, Jog, WorkZero, ReadModes, ReadSettings, RecoveryContext,
-                 RecoveryMove, RecoverySpindle, RestoreProgramModes>;
+    std::variant<Home, Unlock, Jog, WorkZero, ReadModes, ReadToolLength, ReadSettings,
+                 RecoveryContext, RecoveryMove, RecoverySpindle, RestoreProgramModes>;
 
 [[nodiscard]] std::optional<std::string> encode_command(const ControllerCommand& command);
 [[nodiscard]] bool controller_allows(const ControllerCommand& command, ControllerState state);

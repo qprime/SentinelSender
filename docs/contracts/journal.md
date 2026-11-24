@@ -19,7 +19,7 @@ journal_root = "build/jobs"
 
 The `[job]` table requires both paths. Relative paths resolve from the settings file's directory. `checkpoint_seconds` defaults to 300 and accepts 0–86,400. Zero disables periodic checkpoints. `retained_records` defaults to 8 and accepts 1–10,000. `maximum_program_bytes` defaults to 512 MiB and must be positive.
 
-A machine profile requires a `[machine]` table with `id`, `name`, and `controller` (`grbl` or `grblhal`). The service needs an absolute serial `port`. `baud` defaults to 115200. Adjust the lab profile path for the actual device. The optional `[envelope]` gives signed machine-coordinate minima and maxima for XYZ in millimeters. Both checked-in profiles are references. Set `[envelope].verified = true` only after checking the installed machine's homing and bounds. See the [recovery profile settings](recovery.md#machine-profile) and the [optional NUT settings](power.md#configuration).
+A machine profile requires a `[machine]` table with `id`, `name`, and `controller` (`grbl` or `grblhal`). The service needs an absolute serial `port`. `baud` defaults to 115200. Adjust the lab profile path for the actual device. The `[envelope]` gives signed machine-coordinate minima and maxima for XYZ in millimeters. Normal `run` and generated jog and recovery moves require a verified envelope. Both checked-in profiles are references. Set `[envelope].verified = true` only after checking the installed machine's homing and bounds. See the [recovery profile settings](recovery.md#machine-profile) and the [optional NUT settings](power.md#configuration).
 
 ## Progress and recovery
 

@@ -16,3 +16,6 @@ Recovery clearance is `[recovery].clearance_z_mm` in work coordinates, with posi
 
 ## CO-5: POSITION_PRECISION
 Preserve the controller's reported precision through normalization. Apply the configured tolerance to independently calculated values. Missing or stale axes remain unknown and cannot establish a verified reference.
+
+## CO-6: PROGRAM_TRAVEL
+Check the normal run's staged blocks in machine coordinates against the installed profile's verified signed XYZ bounds. Use current homed position, parser modes, and the effective work offset as one starting context. Check both endpoints of straight moves and the extrema along the directed sweep of supported arcs. Allow for reported precision, GRBL arithmetic, and step resolution when checking calculated positions. An unevaluated motion or coordinate effect prevents streaming.

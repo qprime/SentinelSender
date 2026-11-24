@@ -141,6 +141,8 @@ std::optional<std::string> encode_command(const ControllerCommand& command) {
                 return encode_zero(item.axis);
             } else if constexpr (std::is_same_v<Command, ReadModes>) {
                 return "$G";
+            } else if constexpr (std::is_same_v<Command, ReadToolLength>) {
+                return "$#";
             } else if constexpr (std::is_same_v<Command, ReadSettings>) {
                 return "$$";
             } else if constexpr (std::is_same_v<Command, RecoveryContext>) {

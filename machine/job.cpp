@@ -200,6 +200,10 @@ void Job::on_line(const LineEvent& event) {
             interrupt(JobState::failed,
                       "invalid encoding at source line " + source_line(event.line), true);
             break;
+        case LineResult::start_evidence_changed:
+            interrupt(JobState::failed, "controller evidence changed before first program write",
+                      false);
+            break;
         case LineResult::rejected:
             interrupt(JobState::failed,
                       "controller rejected source line " + source_line(event.line), true);

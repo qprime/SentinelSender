@@ -52,7 +52,7 @@ Machine commands and G-code execution use GRBL 1.1 over USB serial. The service 
 | Genmitsu 4040-PRO | Stock Genmitsu controller | GRBL 1.1f on the lab unit |
 | Sienci AltMill 4×4 | SLB-EXT | grblHAL |
 
-The [machine fixtures](fixtures/machines/) record reference connection and travel details. Verify the installed machine's signed travel envelope before enabling generated jog or recovery motion.
+The [machine fixtures](fixtures/machines/) record reference connection and travel details. Verify the installed machine's signed travel envelope before running a program or using generated jog or recovery motion.
 
 ## Genmitsu lab notes
 

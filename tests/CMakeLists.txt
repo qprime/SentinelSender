@@ -16,6 +16,7 @@ add_test(NAME cli_version COMMAND sentinel-sender --version)
 
 add_executable(sentinel_process_tests service_process_test.cpp)
 target_compile_definitions(sentinel_process_tests PRIVATE
+    SENTINEL_TEST_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     SENTINEL_TEST_SERVICE="$<TARGET_FILE:sentinel-service>"
     SENTINEL_TEST_CLI="$<TARGET_FILE:sentinel-sender>")
 target_link_libraries(sentinel_process_tests PRIVATE sentinel_io Catch2::Catch2WithMain
