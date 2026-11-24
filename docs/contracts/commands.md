@@ -99,6 +99,41 @@ stdout. Controller errors, failed preconditions, and uncertain execution
 return a nonzero exit code. A waiting `run` without `--json` shows progress on stderr. Observers have their own connections and never direct the
 controller session.
 
+### Homing admission and results
+
+Send `home` when the operator requests it. Sender checks admission against
+current conditions. `status` remains readable while a machine operation is
+active. A request that reaches motion admission during an active operation
+returns `busy` without sending a homing command or interrupting that operation.
+
+When a new `home` request fails a motion admission check, the schema version 1
+reply includes a `reason_code` alongside `outcome` and the human-readable
+`reason`. Admission failures do not allocate an operation ID. Protocol
+validation, request identity, and operation-history capacity are checked before
+motion admission. Replies for those checks and accepted operation results use
+their existing fields.
+
+| `reason_code` | `outcome` | Meaning |
+| --- | --- | --- |
+| `busy` | `rejected` | A job, recovery, controller operation, settings read, or shutdown is in progress. |
+| `power_blocked` | `rejected` | The UPS policy blocks new motion. |
+| `power_unavailable` | `rejected` | The configured UPS monitor lacks a current usable reading. |
+| `unsupported_controller` | `unavailable` | The profile selects an unsupported controller, or the session has identified grblHAL or unsupported firmware. |
+| `controller_unavailable` | `unavailable` | The controller session is still connecting, offline, or suspended for a reason other than an alarm. |
+| `stale_status` | `unavailable` | The supported controller session lacks a fresh status observation in the current epoch. |
+| `reset_required` | `rejected` | Prior motion remains unresolved and requires an explicit reset and state verification. |
+| `homing_disabled` | `unavailable` | The current controller settings report homing disabled. |
+| `settings_unverified` | `unavailable` | The service has yet to verify homing configuration or position report units. |
+| `invalid_controller_state` | `rejected` | The controller reports a state other than Idle or Alarm. |
+
+`sentinel-sender home --json` waits for the terminal result. Use
+`sentinel-sender home --submit --json` to get an accepted operation ID,
+then read it with `sentinel-sender operation OPERATION_ID --json`. An accepted
+home completes only after the controller acknowledges it and a fresh,
+correlated Idle report establishes the machine reference.
+
+### Events
+
 Events include `schema_version`, a sequence local to the service instance,
 `type`, and a stable `payload`. Clients poll `events` and keep the last cursor. Payloads carry run and operation identity where applicable. On `gap: true` or a changed service ID, consume the
 returned snapshot and continue from `next_after`.

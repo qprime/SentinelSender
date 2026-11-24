@@ -8,6 +8,7 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/thread_pool.hpp>
@@ -27,6 +28,12 @@ using Json = nlohmann::json;
 using ClientId = io::LocalServer::ClientId;
 using Clock = std::chrono::steady_clock;
 using core::Command;
+
+struct AdmissionError {
+    std::string_view outcome;
+    std::string_view reason;
+    std::string_view reason_code;
+};
 
 struct Request {
     const core::CommandSpec* spec;
@@ -100,6 +107,7 @@ class MachineService {
     [[nodiscard]] Json dispatch(const Request& request, ClientId client);
     [[nodiscard]] Json perform(const Request& request, ClientId client);
     [[nodiscard]] Json response(std::string_view outcome, std::string_view reason = {}) const;
+    [[nodiscard]] Json admission_error(Command command, const AdmissionError& error) const;
     [[nodiscard]] Json snapshot() const;
     [[nodiscard]] Json events(const Json& arguments) const;
     [[nodiscard]] Json inspect(const Request& request, ClientId client);

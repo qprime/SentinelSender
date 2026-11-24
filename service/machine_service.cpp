@@ -20,6 +20,11 @@ constexpr std::size_t kEventHistory = 128;
 constexpr std::size_t kPageSize = 16;
 constexpr std::size_t kMaximumRequests = 16384;
 
+constexpr AdmissionError kMachineBusy{
+    .outcome = "rejected", .reason = "the machine is busy or shutting down", .reason_code = "busy"};
+constexpr std::string_view kControllerStatusRequired =
+    "waiting for a fresh supported controller status";
+
 std::string_view dialect_name(ControllerDialect dialect) {
     switch (dialect) {
         case ControllerDialect::grbl_1_1:
@@ -183,7 +188,8 @@ Json MachineService::dispatch(const Request& request, ClientId client) {
 }
 
 Json MachineService::perform(const Request& request, ClientId client) {
-    switch (request.spec->command) {
+    const auto command = request.spec->command;
+    switch (command) {
         case Command::discover: {
             auto result = response("completed");
             result["commands"] = catalog();
@@ -224,23 +230,44 @@ Json MachineService::perform(const Request& request, ClientId client) {
         default:
             break;
     }
+    const bool active = job_ || recovery_.active() || controller_operation_;
+    if (command == Command::home && active) {
+        return admission_error(command, kMachineBusy);
+    }
     if (!power_allows_motion()) {
-        return response("rejected", power_status_.blocks_motion
-                                        ? "UPS power interruption blocks machine commands"
-                                        : "configured UPS monitor is unavailable");
+        const bool blocked = power_status_.blocks_motion;
+        return admission_error(command,
+                               {.outcome = "rejected",
+                                .reason = blocked ? "UPS power interruption blocks machine commands"
+                                                  : "configured UPS monitor is unavailable",
+                                .reason_code = blocked ? "power_blocked" : "power_unavailable"});
     }
-    if (shutting_down_ || job_ || recovery_.active() || controller_operation_ ||
-        settings_pending_) {
-        return response("rejected", "the machine is busy or shutting down");
+    if (shutting_down_ || active || settings_pending_) {
+        return admission_error(command, kMachineBusy);
     }
-    if (!usable_controller() || !fresh_status()) {
-        return response("unavailable", "waiting for a fresh supported controller status");
+    if (!usable_controller()) {
+        const bool identified = link_ == SessionState::ready || link_ == SessionState::suspended;
+        const bool unsupported =
+            profile_.controller != "grbl" ||
+            link_reason_ == machine::SessionReason::unsupported_firmware ||
+            (identified && capabilities_.dialect == ControllerDialect::grblhal);
+        return admission_error(command, {.outcome = "unavailable",
+                                         .reason = kControllerStatusRequired,
+                                         .reason_code = unsupported ? "unsupported_controller"
+                                                                    : "controller_unavailable"});
+    }
+    if (!fresh_status()) {
+        return admission_error(command, {.outcome = "unavailable",
+                                         .reason = kControllerStatusRequired,
+                                         .reason_code = "stale_status"});
     }
     if (needs_reset_) {
-        return response("rejected",
-                        "previous motion is unresolved; abort and verify machine state");
+        return admission_error(
+            command, {.outcome = "rejected",
+                      .reason = "previous motion is unresolved; abort and verify machine state",
+                      .reason_code = "reset_required"});
     }
-    switch (request.spec->command) {
+    switch (command) {
         case Command::run:
             return run(request, client);
         case Command::jog:
@@ -278,6 +305,14 @@ Json MachineService::response(std::string_view outcome, std::string_view reason)
             {"service_id", service_id_},
             {"outcome", outcome},
             {"reason", reason}};
+}
+
+Json MachineService::admission_error(Command command, const AdmissionError& error) const {
+    auto result = response(error.outcome, error.reason);
+    if (command == Command::home) {
+        result["reason_code"] = error.reason_code;
+    }
+    return result;
 }
 
 Json MachineService::accept(const Request& request, ClientId client) {

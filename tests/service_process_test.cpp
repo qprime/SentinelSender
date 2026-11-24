@@ -7,7 +7,6 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
-#include <optional>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -53,7 +52,6 @@ char** environment() {
 #endif
 }
 constexpr auto kInterval = 25ms;
-constexpr auto kSilentHome = 2200ms;
 
 class Process {
  public:
@@ -131,7 +129,12 @@ class Process {
 
 class TestController {
  public:
-    TestController() {
+    struct Config {
+        bool grblhal = false;
+        bool homing_enabled = true;
+    };
+
+    explicit TestController(Config config) : config_(config) {
         if (descriptor_ < 0) {
             throw std::system_error(errno, std::generic_category(), "open test pseudo-terminal");
         }
@@ -174,6 +177,7 @@ class TestController {
     void alarm_on_spindle_warmup() { alarm_on_spindle_ = true; }
     void suppress_status() { suppress_status_ = true; }
     void silence_next_home() { silence_home_ = true; }
+    void release_home() { finish_home_ = true; }
     [[nodiscard]] unsigned suppressed_statuses() const { return suppressed_statuses_; }
     void release_status() {
         suppress_status_ = false;
@@ -263,7 +267,7 @@ class TestController {
     bool realtime(char byte) {
         switch (byte) {
             case '?':
-                if (suppress_status_ || home_ready_) {
+                if (suppress_status_ || home_reply_pending_) {
                     ++suppressed_statuses_;
                 } else {
                     status();
@@ -285,7 +289,7 @@ class TestController {
                 state_ = State::idle;
                 return true;
             case '\x18':
-                home_ready_.reset();
+                home_reply_pending_ = false;
                 state_ = State::idle;
                 reply("Grbl 1.1h ['$' for help]\r\n");
                 return true;
@@ -338,11 +342,15 @@ class TestController {
             return;
         }
         if (line_ == "$I") {
+            if (config_.grblhal) {
+                reply("[FIRMWARE:grblHAL]\r\n");
+            }
             reply("[VER:1.1h.20190825:]\r\n[OPT:V,15,128]\r\n");
         } else if (line_ == "$$") {
-            reply(
-                "$12=0.002\r\n$13=0 (report inches,bool)\r\n$22=1 (home cycle,bool)\r\n"
-                "$100=100.000 (x steps/mm)\r\n$101=100.000\r\n$102=100.000\r\n");
+            reply("$12=0.002\r\n$13=0 (report inches,bool)\r\n");
+            reply(config_.homing_enabled ? "$22=1 (home cycle,bool)\r\n"
+                                         : "$22=0 (home cycle,bool)\r\n");
+            reply("$100=100.000 (x steps/mm)\r\n$101=100.000\r\n$102=100.000\r\n");
         } else if (line_ == "$G") {
             ++mode_reads_;
             omit_next_offset_ = intermittent_offset_;
@@ -355,7 +363,7 @@ class TestController {
         } else if (line_ == "$H") {
             ++homes_;
             if (silence_home_.exchange(false)) {
-                home_ready_ = Clock::now() + kSilentHome;
+                home_reply_pending_ = true;
                 return;
             }
             state_ = State::idle;
@@ -382,8 +390,8 @@ class TestController {
     void read(const std::stop_token& token) {
         std::array<char, kReadBufferBytes> buffer{};
         while (!token.stop_requested()) {
-            if (home_ready_ && Clock::now() >= *home_ready_) {
-                home_ready_.reset();
+            if (home_reply_pending_ && finish_home_.exchange(false)) {
+                home_reply_pending_ = false;
                 state_ = State::idle;
                 reply("ok\r\n");
             }
@@ -416,6 +424,7 @@ class TestController {
 
     // POSIX open needs no mode because this opens the existing PTY device.
     int descriptor_ = ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+    const Config config_;
     std::string port_;
     std::string line_;
     State state_ = State::idle;
@@ -434,9 +443,10 @@ class TestController {
     std::atomic_bool report_position_{true};
     std::atomic_bool suppress_status_{false};
     std::atomic_bool silence_home_{false};
+    std::atomic_bool finish_home_{false};
     std::atomic_bool release_status_{false};
     std::atomic_uint suppressed_statuses_{0};
-    std::optional<Clock::time_point> home_ready_;
+    bool home_reply_pending_ = false;
     mutable std::mutex trace_mutex_;
     std::vector<WireLine> trace_;
     std::vector<std::string> program_trace_;
@@ -510,7 +520,8 @@ std::string read_file(const Path& file) {
 
 struct Fixture {
     TemporaryDirectory temporary;
-    std::unique_ptr<TestController> controller = std::make_unique<TestController>();
+    const TestController::Config controller_config;
+    std::unique_ptr<TestController> controller;
     Path root = temporary.path();
     Path socket = root / "machine.sock";
     Path program = root / "job.nc";
@@ -523,12 +534,15 @@ struct Fixture {
         std::string_view text;
         std::string_view envelope =
             "verified=true\nx_min=-20\nx_max=20\ny_min=-20\ny_max=20\nz_min=-20\nz_max=0\n";
+        TestController::Config controller{};
     };
 
     explicit Fixture(std::string_view power_config = {}) : Fixture(MachineConfig{}, power_config) {}
 
     explicit Fixture(MachineConfig machine, std::string_view power_config = {})
-        : machine_config(machine.text), envelope(machine.envelope) {
+        : controller_config(machine.controller),
+          machine_config(machine.text),
+          envelope(machine.envelope) {
         std::ofstream(config)
             << "[job]\nmachine_profile='machine.toml'\njournal_root='jobs'\ncheckpoint_seconds=0\n"
             << power_config;
@@ -538,11 +552,11 @@ struct Fixture {
 
     void restart() {
         service.reset();
-        controller = std::make_unique<TestController>();
         start();
     }
 
     void start() {
+        controller = std::make_unique<TestController>(controller_config);
         std::ofstream(root / "machine.toml")
             << "[machine]\nid='test'\nname='GRBL test fixture'\ncontroller='grbl'\nport='"
             << controller->port() << "'\n[envelope]\n"
@@ -552,6 +566,9 @@ struct Fixture {
             try {
                 auto connection = client();
                 const auto state = request(*connection, "status").at("state");
+                if (controller_config.grblhal) {
+                    return state.at("connection") == "ready" && state.at("dialect") == "grblhal";
+                }
                 return state.at("connection") == "ready" && state.at("report_units") == "mm";
             } catch (const std::exception&) {
                 return false;
@@ -580,6 +597,27 @@ struct Fixture {
     }
 };
 
+Json rejected_home(const Fixture& rig) {
+    const auto output = rig.cli({"home"});
+    REQUIRE(output.status == 1);
+    auto result = Json::parse(output.output);
+    REQUIRE_FALSE(result.contains("operation_id"));
+    return result;
+}
+
+void check_busy_home(const Fixture& rig, const Json& active) {
+    auto result = rejected_home(rig);
+    CHECK(result.at("service_id") == active.at("service_id"));
+    result.erase("service_id");
+    const Json expected = {{"schema_version", core::kCommandSchema},
+                           {"outcome", "rejected"},
+                           {"reason", "the machine is busy or shutting down"},
+                           {"reason_code", "busy"}};
+    CHECK(result == expected);
+    CHECK(rig.controller->homes() == 1);
+    CHECK(rig.controller->holds() == 0);
+}
+
 TEST_CASE("Command discovery works and a second service cannot replace the active endpoint") {
     Fixture rig;
     const auto discovery = rig.cli({"discover"});
@@ -603,6 +641,13 @@ void home(io::LocalClient& observer) {
         "completed");
 }
 
+void check_single_program_completed(const Fixture& rig, const Json& result) {
+    CHECK(result.at("outcome") == "completed");
+    CHECK(result.at("state_after").at("job").at("progress").at("completed") == 1);
+    CHECK(rig.controller->program_lines() == 1);
+    CHECK(rig.controller->homes() == 1);
+}
+
 TEST_CASE("Two CLI clients share one service, deduplicate a run and observe durable completion") {
     Fixture rig;
     auto observer = rig.client();
@@ -618,15 +663,13 @@ TEST_CASE("Two CLI clients share one service, deduplicate a run and observe dura
     const auto state = request(*observer, "status").at("state");
     CHECK(state.at("physical_motion") == "unverified");
     CHECK(state.at("job").at("run_id") == result.at("run_id"));
+    check_busy_home(rig, result);
     const auto conflict = request(*observer, "run", {{"file", "/different.nc"}}, "operator-run");
     CHECK(conflict.at("outcome") == "conflict");
 
     hold_and_resume(*observer);
     rig.controller->release_job();
-    const auto done = wait_operation(*observer, result);
-    CHECK(done.at("outcome") == "completed");
-    CHECK(done.at("state_after").at("job").at("progress").at("completed") == 1);
-    CHECK(rig.controller->program_lines() == 1);
+    check_single_program_completed(rig, wait_operation(*observer, result));
 }
 
 void home_and_zero(const Fixture& rig, io::LocalClient& observer) {
@@ -773,25 +816,74 @@ class TestNut {
     std::jthread worker_;
 };
 
-TEST_CASE("A silent homing cycle confirms only after its reply and a fresh status", "[homing]") {
-    Fixture rig;
-    rig.controller->silence_next_home();
-    auto observer = rig.client();
-    const auto accepted = request(*observer, "home", Json::object(), "silent-home");
-    REQUIRE(accepted.at("outcome") == "accepted");
-    eventually([&] { return rig.controller->homes() == 1; });
-    const auto sequence = request(*observer, "status").at("state").at("controller").at("sequence");
+void check_home_pending_after_unsolicited_idle(const Fixture& rig, io::LocalClient& observer,
+                                               const Json& accepted) {
+    const auto sequence = request(observer, "status").at("state").at("controller").at("sequence");
     rig.controller->release_status();
     eventually([&] {
-        return request(*observer, "status").at("state").at("controller").at("sequence") > sequence;
+        return request(observer, "status").at("state").at("controller").at("sequence") > sequence;
     });
-    CHECK(request(*observer, "status").at("state").at("machine_reference") == false);
-    CHECK(request(*observer, "operation", {{"operation_id", accepted.at("operation_id")}})
+    CHECK(request(observer, "status").at("state").at("machine_reference") == false);
+    CHECK(request(observer, "operation", {{"operation_id", accepted.at("operation_id")}})
               .at("outcome") == "accepted");
-    const auto completed = wait_operation(*observer, accepted);
+}
+
+void check_completed_home(const Fixture& rig, const Json& accepted) {
+    const auto lookup = rig.cli({"operation", accepted.at("operation_id").get<std::string>()});
+    REQUIRE(lookup.status == 0);
+    const auto completed = Json::parse(lookup.output);
+    CHECK(completed.at("operation_id") == accepted.at("operation_id"));
     CHECK(completed.at("outcome") == "completed");
-    CHECK(completed.at("state_after").at("machine_reference") == true);
+    const auto& final = completed.at("state_after");
+    CHECK(final.at("machine_reference") == true);
+    CHECK(final.at("controller").at("state") == "Idle");
+    CHECK(final.at("controller").at("fresh") == true);
     CHECK(rig.controller->homes() == 1);
+}
+
+TEST_CASE("A silent homing cycle confirms only after its reply and a fresh status", "[homing]") {
+    const Fixture rig;
+    rig.controller->silence_next_home();
+    auto observer = rig.client();
+    const auto submitted = rig.cli({"--submit", "home"});
+    REQUIRE(submitted.status == 0);
+    const auto accepted = Json::parse(submitted.output);
+    REQUIRE(accepted.at("outcome") == "accepted");
+    eventually([&] { return rig.controller->homes() == 1; });
+    check_busy_home(rig, accepted);
+    check_home_pending_after_unsolicited_idle(rig, *observer, accepted);
+    rig.controller->release_home();
+    REQUIRE(wait_operation(*observer, accepted).at("outcome") == "completed");
+    check_completed_home(rig, accepted);
+}
+
+void check_unavailable_home(const Fixture& rig, std::string_view reason_code) {
+    const auto result = rejected_home(rig);
+    CHECK(result.at("outcome") == "unavailable");
+    CHECK(result.at("reason_code") == reason_code);
+    CHECK(rig.controller->homes() == 0);
+}
+
+TEST_CASE("Homing reports unsupported controllers and unmet preconditions", "[homing]") {
+    SECTION("Detected grblHAL is unsupported") {
+        const Fixture rig{Fixture::MachineConfig{.text = {}, .controller = {.grblhal = true}}};
+        check_unavailable_home(rig, "unsupported_controller");
+    }
+    SECTION("GRBL explicitly disables homing") {
+        const Fixture rig{
+            Fixture::MachineConfig{.text = {}, .controller = {.homing_enabled = false}}};
+        check_unavailable_home(rig, "homing_disabled");
+    }
+    SECTION("GRBL stops reporting fresh status") {
+        const Fixture rig;
+        auto observer = rig.client();
+        rig.controller->suppress_status();
+        eventually([&] {
+            const auto state = request(*observer, "status").at("state");
+            return state.at("connection") == "ready" && state.at("controller").at("fresh") == false;
+        });
+        check_unavailable_home(rig, "stale_status");
+    }
 }
 
 TEST_CASE("An explicit abort resets a silent home even after status becomes stale", "[homing]") {
@@ -892,8 +984,9 @@ TEST_CASE("UPS input loss cancels a queued home before a delayed status can rele
     eventually([&] {
         return request(*observer, "status").at("state").at("power").at("allows_new_motion") == true;
     });
-    CHECK(request(*observer, "home", Json::object(), "after-home-power-loss").at("outcome") ==
-          "rejected");
+    const auto rejected = request(*observer, "home", Json::object(), "after-home-power-loss");
+    CHECK(rejected.at("outcome") == "rejected");
+    CHECK(rejected.at("reason_code") == "reset_required");
     CHECK(rig.controller->homes() == 0);
 }
 

@@ -109,15 +109,21 @@ void MachineService::begin_controller(Command command, const std::string& operat
 }
 
 Json MachineService::manual(const Request& request, ClientId client) {
-    if (!status_) {
-        return response("unavailable", "no current controller status");
-    }
     const auto command = request.spec->command;
+    if (!status_) {
+        return admission_error(command, {.outcome = "unavailable",
+                                         .reason = "no current controller status",
+                                         .reason_code = "stale_status"});
+    }
     const auto axis = axis_argument(request.arguments);
     machine::ControllerCommand action = machine::WorkZero{axis};
     if (command == Command::home) {
         if (!homing_enabled_.value_or(false) || !report_units_) {
-            return response("unavailable", "controller homing and position units must be verified");
+            return admission_error(
+                command, {.outcome = "unavailable",
+                          .reason = "controller homing and position units must be verified",
+                          .reason_code = homing_enabled_ == false ? "homing_disabled"
+                                                                  : "settings_unverified"});
         }
         action = machine::Home{};
     } else if (command == Command::unlock) {
@@ -126,7 +132,10 @@ Json MachineService::manual(const Request& request, ClientId client) {
         return response("unavailable", "controller position units are unknown");
     }
     if (!machine::controller_allows(action, status_->report.state)) {
-        return response("rejected", "command is unavailable in the current controller state");
+        return admission_error(command,
+                               {.outcome = "rejected",
+                                .reason = "command is unavailable in the current controller state",
+                                .reason_code = "invalid_controller_state"});
     }
     auto result = accept(request, client);
     begin_controller(command, result.at("operation_id").get<std::string>());
