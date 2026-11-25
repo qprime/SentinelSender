@@ -103,6 +103,27 @@ class MachineService {
 
  private:
     static constexpr machine::LineId kSettingsLine{0};
+    static constexpr machine::LineId kSettingsWriteLine{1};
+    static constexpr auto kFreshStatus = std::chrono::milliseconds{400};
+
+    enum class SettingsWritePhase : std::uint8_t {
+        reading_previous,
+        awaiting_idle,
+        writing,
+        verifying
+    };
+
+    struct SettingsWrite {
+        std::string operation_id;
+        machine::WriteSetting command;
+        std::uint64_t epoch = 0;
+        std::optional<double> previous;
+        std::array<std::optional<double>, 3> previous_travel_mm{};
+        std::stop_source cancellation;
+        SettingsWritePhase phase = SettingsWritePhase::reading_previous;
+        std::uint64_t proof_after = 0;
+        Clock::time_point idle_deadline;
+    };
 
     [[nodiscard]] Json dispatch(const Request& request, ClientId client);
     [[nodiscard]] Json perform(const Request& request, ClientId client);
@@ -120,6 +141,15 @@ class MachineService {
     void on_status(const machine::StatusObservation& status);
     void on_link(const machine::SessionChange& change);
     [[nodiscard]] Json controller_settings(const Request& request, ClientId client);
+    [[nodiscard]] Json controller_settings_write(const Request& request, ClientId client);
+    [[nodiscard]] bool supports_settings_write() const;
+    void observe_settings_write_idle(const machine::StatusObservation& status);
+    void observe_settings_write_report(SettingsWrite& write,
+                                       const machine::SettingsObservation& observed);
+    void on_settings_write_line(SettingsWrite& write, const machine::LineEvent& line);
+    void interrupt_settings_write(Outcome before_write, std::string reason);
+    void finish_settings_write(Outcome outcome, std::string reason = {},
+                               std::optional<double> observed = std::nullopt);
     void request_controller_settings(Clock::time_point now);
     void begin_settings_read(Clock::time_point now, bool full_report);
     void on_settings(const machine::SettingsObservation& observed);
@@ -248,6 +278,8 @@ class MachineService {
     bool power_writing_ = false;
     std::string control_operation_;
     std::string settings_operation_;
+    std::optional<SettingsWrite> settings_write_;
+    std::optional<unsigned> unresolved_setting_;
     Command job_control_ = Command::status;
     bool settings_pending_ = false;
     bool recovery_reset_requested_ = false;

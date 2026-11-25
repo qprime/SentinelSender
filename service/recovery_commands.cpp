@@ -37,14 +37,14 @@ void MachineService::invalidate_reference() {
 
 bool MachineService::recovery_ready() const {
     return !shutting_down_ && !needs_reset_ && !job_ && !controller_operation_ &&
-           !settings_pending_ && power_allows_motion() && usable_controller() &&
-           link_ == machine::SessionState::ready && fresh_status() && status_ &&
-           status_->epoch == epoch_ && status_->request &&
+           !settings_pending_ && !settings_write_ && !unresolved_setting_ &&
+           power_allows_motion() && usable_controller() && link_ == machine::SessionState::ready &&
+           fresh_status() && status_ && status_->epoch == epoch_ && status_->request &&
            status_->report.state == machine::ControllerState::idle;
 }
 
 bool MachineService::recovery_planning_allowed() const {
-    return !job_ && !controller_operation_ && !shutting_down_;
+    return !job_ && !controller_operation_ && !settings_write_ && !shutting_down_;
 }
 
 core::PositionFrames MachineService::recovery_frames(Clock::time_point now) const {

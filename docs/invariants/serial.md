@@ -6,7 +6,7 @@ These invariants govern communication between SentinelSender and GRBL/grblHAL co
 Reserve encoded bytes against the selected dialect's verified window. A paired line response releases the reservation. On epoch invalidation retain evidence of unresolved lines while clearing the unusable old window.
 
 ## SE-2: ONE_ACK_PER_LINE
-Pair each line response to the oldest unresolved line in the current epoch. Record the result once. Missing or ambiguous replies leave line identity and uncertainty visible. Never automatically retransmit ambiguous motion. Publish a requested settings report only after its complete reply and paired acknowledgment in the current controller epoch.
+Pair each line response to the oldest unresolved line in the current epoch. Record the result once. Missing or ambiguous replies leave line identity and uncertainty visible. Never automatically retransmit ambiguous motion. Publish a requested settings report only after its complete reply and paired acknowledgment in the current controller epoch. A settings write completes only with matching readback in its originating epoch. Never resend an ambiguous settings write. After an ambiguous settings write, require a fresh complete report before another write or dependent motion.
 
 ## SE-3: REALTIME_BYPASS
 Real-time commands (`!`, `~`, `?`, `0x18`) are single-byte characters that bypass the RX line buffer. They must never be counted in buffer accounting. They do not produce `ok`/`error` responses and must not appear in the pending line queue.

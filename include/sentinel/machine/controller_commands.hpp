@@ -29,6 +29,10 @@ struct ReadToolLength {};
 struct ReadSettings {
     bool full_report = false;
 };
+struct WriteSetting {
+    unsigned setting_id = 0;
+    unsigned value = 0;
+};
 struct RecoveryContext {
     int work_system = 0;
 };
@@ -46,7 +50,7 @@ struct RestoreProgramModes {
     core::ModalState modes;
 };
 using ControllerCommand =
-    std::variant<Home, Unlock, Jog, WorkZero, ReadModes, ReadToolLength, ReadSettings,
+    std::variant<Home, Unlock, Jog, WorkZero, ReadModes, ReadToolLength, ReadSettings, WriteSetting,
                  RecoveryContext, RecoveryMove, RecoverySpindle, RestoreProgramModes>;
 
 [[nodiscard]] std::optional<std::string> encode_command(const ControllerCommand& command);

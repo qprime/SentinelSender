@@ -27,6 +27,25 @@ reply contradicts a setting used for motion, Sender clears the previous
 evidence and repeats its setup read. The installed machine profile
 remains independent of the readback.
 
+The `settings-write` transaction reads the previous value, obtains a new
+correlated Idle observation, and rechecks that observation and epoch at
+dispatch. Before sending the settings line, settle any outstanding status
+poll. Defer ordinary status polls while the controller processes the write
+and wait for its paired reply before querying `$$` again. A write reply
+timeout retires the connection. A complete readback in the same epoch
+confirms success when the value matches the request. Compare all three
+travel values between the reports. Drift invalidates home and work
+references, even if the targeted setting matches. Soft-limit activation
+also requires that the approved travel and verified home remain established.
+Shutdown and explicit reset cancel a settings line still waiting to be
+dispatched. A line whose dispatch may already have begun stays uncertain.
+
+A possibly applied write with missing verification invalidates the previous
+reference and blocks dependent motion and new writes. Sender automatically
+asks for a full report on the supported controller to reconcile the setting.
+The report establishes the controller's current value. The original
+operation stays uncertain across reconnect and is never resent.
+
 ## Modal readback
 
 The observed `GD32 V2.1.20220827:` build reports a bare `M` in the program-flow slot, for example `[GC:G0 G54 G17 G21 G90 G94 M5 M M9 T0 F0 S0]`. For that exact build, modal readback accepts the single interior `M5 M M9` shape as the OEM omitted program-flow number. It requires those to be the report's only three `M` letters, preserving explicit spindle-off evidence and rejecting additional, competing, or compound M-words. Other report words still use the normal supported-mode checks. Other firmware and other bare-word shapes remain unsupported. This compatibility rule applies only to controller readback; program input stays strict. It does not establish home, work zero, position, or a completed checkpoint boundary.

@@ -225,7 +225,8 @@ void MachineService::disconnected(ClientId client) {
 Json MachineService::abort_controller(const Request& request, ClientId client) {
     const bool active_home = controller_operation_ &&
                              controller_operation_->command == Command::home && usable_controller();
-    if ((!fresh_status() && !active_home) || !status_ ||
+    const bool active_settings_write = settings_write_ && usable_controller();
+    if ((!fresh_status() && !active_home && !active_settings_write) || !status_ ||
         status_->report.state == ControllerState::unknown || profile_.controller != "grbl") {
         return response("unavailable", "no recognized live GRBL controller for abort");
     }
@@ -245,6 +246,8 @@ Json MachineService::abort_controller(const Request& request, ClientId client) {
     invalidate_reference();
     finish_settings(Outcome::unavailable,
                     "operator requested controller reset during settings read");
+    interrupt_settings_write(Outcome::interrupted,
+                             "operator requested controller reset during settings write");
     session_.send_realtime(machine::RealtimeCommand::reset);
     return result;
 }
@@ -253,11 +256,18 @@ void MachineService::on_line(const machine::LineEvent& line) {
     if (recovery_.active()) {
         apply_recovery(recovery_.line(line, machine::StatusRequestId{next_status_}, Clock::now()));
     }
-    if (line.epoch == epoch_ && line.line == kSettingsLine) {
+    if (line.epoch != epoch_) {
+        return;
+    }
+    if (line.line == kSettingsLine) {
         on_settings_line(line);
         return;
     }
-    if (!controller_operation_ || line.epoch != epoch_) {
+    if (settings_write_ && line.line == kSettingsWriteLine) {
+        on_settings_write_line(*settings_write_, line);
+        return;
+    }
+    if (!controller_operation_) {
         return;
     }
     const bool run = controller_operation_->command == Command::run;

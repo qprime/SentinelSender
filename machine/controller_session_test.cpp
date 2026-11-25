@@ -244,6 +244,72 @@ TEST_CASE("A settings read without a paired reply expires without publishing a r
     }));
 }
 
+namespace {
+
+ProgramStartProof delayed_idle_proof(Harness& rig) {
+    rig.open();
+    rig.wire->stall();
+    rig.session->request_status(StatusRequestId{1});
+    rig.drain();
+    rig.feed(kIdle);
+    const auto idle = rig.last<StatusObservation>();
+    REQUIRE(idle.request);
+    return {idle.epoch, idle.sequence, idle.observed_at + 1s};
+}
+
+constexpr WriteSetting kSettingsWrite{.setting_id = 130, .value = 435};
+
+}  // namespace
+
+TEST_CASE("A settings write defers polls through its acknowledgment", "[settings-write]") {
+    Harness rig;
+    const auto proof = delayed_idle_proof(rig);
+    const LineId line{1};
+    rig.session->submit_settings_write(line, kSettingsWrite, proof);
+    rig.drain();
+    CHECK(rig.count(line, LineResult::queued) == 0);
+    rig.session->request_status(StatusRequestId{2});
+    rig.drain();
+    CHECK(rig.last<SessionNotice>().reason == SessionReason::control_unavailable);
+
+    rig.wire->finish_write(1);
+    rig.drain();
+    REQUIRE(rig.wire->writes().back() == "$130=435\n");
+    rig.session->request_status(StatusRequestId{3});
+    rig.drain();
+    CHECK(rig.wire->writes().back() == "$130=435\n");
+    rig.feed("ok\n");
+    CHECK(rig.count(line, LineResult::acknowledged) == 1);
+    constexpr StatusRequestId kAfterWrite{4};
+    rig.session->request_status(kAfterWrite);
+    rig.drain();
+    CHECK(rig.wire->writes().back() == "?");
+    rig.feed(kIdle);
+    CHECK(rig.last<StatusObservation>().request.value_or(StatusRequestId{0}).value ==
+          kAfterWrite.value);
+}
+
+TEST_CASE("A settings write checks cancellation and Idle evidence at dispatch",
+          "[settings-write]") {
+    Harness rig;
+    const auto proof = delayed_idle_proof(rig);
+    const LineId line{1};
+    std::stop_source cancellation;
+    rig.session->submit_settings_write(line, kSettingsWrite, proof, cancellation.get_token());
+    rig.drain();
+
+    SECTION("Cancellation arrives before dispatch") { cancellation.request_stop(); }
+
+    SECTION("A newer observation arrives before dispatch") {
+        rig.feed("<Idle|MPos:1,-20,20,0>\r\n");
+    }
+
+    rig.wire->finish_write(1);
+    rig.drain();
+    CHECK(rig.count(line, LineResult::start_evidence_changed) == 1);
+    CHECK(std::ranges::find(rig.wire->writes(), "$130=435\n") == rig.wire->writes().end());
+}
+
 TEST_CASE("Homing settles prior status and polls only after its acknowledgment", "[homing]") {
     SessionOptions options;
     options.status_timeout = kShortTimeout;

@@ -34,6 +34,7 @@ acceptance depends on configuration, live state, and required readback. The curr
 | `discover` | Returns the command catalog and a current snapshot. |
 | `status` | Connection, epoch, controller report, reference and position evidence, UPS status, active recovery, and run progress. |
 | `settings` | Reads the current GRBL 1.1 settings in Idle or Alarm while Sender has no active machine operation. |
+| `settings-write SETTING_ID VALUE` | Writes one approved firmware setting on the Genmitsu lab unit and verifies its readback. |
 | `operation ID` | Checks an accepted operation's current or terminal result. |
 | `events --after N` | Reads up to 16 ordered events and a current snapshot. |
 | `home` | Requires Idle or Alarm and configured homing. Live position reports may pause during the cycle. Completion requires the homing reply and a new correlated Idle report with machine position. |
@@ -129,6 +130,51 @@ or stale status. A rejected
 query, incomplete reply, timeout, or session change produces a non-success
 result without settings details. Reusing a request ID retrieves the original
 operation. Use a new ID for a new reading.
+
+### Write a controller setting
+
+`settings-write SETTING_ID VALUE --json` submits one setting change and waits
+for the result. For example, `sentinel-sender settings-write 130 435 --json`
+requests the approved X travel on the Genmitsu lab installation. The socket
+accepts the same request and returns an operation ID for polling.
+
+```json
+{"schema_version":1,"service_id":"927184ea-ff10-aae1-3371","request_id":"settings-write-1","command":"settings-write","arguments":{"setting_id":130,"value":435}}
+```
+
+| Setting ID | Meaning | Accepted numeric values |
+| --- | --- | --- |
+| 20 | Firmware soft limits | 0 (off) or 1 (on) |
+| 130 | X maximum travel | 435 mm |
+| 131 | Y maximum travel | 400 mm |
+| 132 | Z maximum travel | 75 mm |
+
+Sender requires the installed ID `genmitsu-4040` and detected GRBL build
+`GD32 V2.1.20220827:`. Another installation or firmware yields
+`unsupported_controller`. Other IDs yield `unsupported_setting`, and other
+numeric values yield `invalid_value`. An active job, recovery, or controller
+operation yields `busy` immediately. Admission failures leave the controller
+untouched. Enabling soft limits requires a verified home and fresh readback
+confirming that homing is enabled and that XYZ travel matches the table.
+When home is missing at admission, Sender returns `home_required`.
+`status` remains available during the operation.
+
+Terminal `details` include `machine_id`, the originating controller `epoch`,
+`setting_id`, and the numeric `previous`, `requested`, and `observed` values.
+An unavailable value is `null`. Equivalent decimal spellings compare equally.
+A matching readback in the originating epoch completes the operation. A
+complete mismatch fails with the observed value. When a write may have reached
+the board and verification fails, the result is `uncertain`. Sender blocks new
+writes and dependent motion until a fresh read reconciles the affected setting.
+A new write returns `settings_unverified` while reconciliation is needed and
+no controller operation is active. Reconciliation runs automatically after
+reconnect. The original operation
+keeps its outcome and Sender never replays the write.
+
+A travel change invalidates the home and work reference. Home again before
+starting a run, jog, or recovery and restore the work reference as required.
+Firmware travel remains separate from the
+[installed motion envelope](journal.md#configuration).
 
 ### Homing admission and results
 

@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <variant>
 
@@ -116,6 +117,8 @@ struct SettingsObservation {
     std::optional<double> arc_tolerance_mm;
     bool full_report = false;
     std::optional<std::map<unsigned, std::string>> report;
+
+    [[nodiscard]] std::optional<double> value(unsigned setting_id) const;
 };
 
 struct ToolLengthObservation {
@@ -160,6 +163,8 @@ class ControllerSession {
     void submit_first_line(LineId line_id, std::string line, ProgramStartProof proof);
     void submit_line(LineId line_id, std::string line);
     void submit_command(LineId line_id, ControllerCommand command);
+    void submit_settings_write(LineId line_id, WriteSetting write, ProgramStartProof idle_proof,
+                               std::stop_token cancellation = {});
     void request_status(StatusRequestId request);
     void send_realtime(RealtimeCommand command);
 

@@ -18,7 +18,7 @@ flowchart LR
 | Behavior | Start here |
 | --- | --- |
 | CLI arguments, display, request fields or event format | [Clients and command interface](#clients-and-command-interface) |
-| Homing, jogging, work zero, settings readback or motion admission | [Machine service](#machine-service) |
+| Homing, jogging, work zero, controller settings or motion admission | [Machine service](#machine-service) |
 | TOML settings, machine profiles or travel bounds | [Machine configuration](#machine-configuration) |
 | G-code parsing, line mapping or replay feed | [Program and replay](#program-and-replay) |
 | Streaming, hold, resume, completion or checkpoint timing | [Job execution](#job-execution) |
@@ -33,7 +33,7 @@ The CLI builds requests and renders JSON, text or progress. The service validate
 
 ## Machine service
 
-`serve` wires together configuration, the Unix socket, the controller transport and `MachineService`. The service serializes machine decisions, checks readiness, and routes requests to manual commands, job execution or recovery. Start at `MachineService::perform` for command admission, `on_event` for controller observations, and `manual` or `jog` for generated motion and its confirmation. [Service startup](../../service/serve.cpp) · [Dispatch and status](../../service/machine_service.cpp) · [Manual commands](../../service/manual_commands.cpp)
+`serve` wires together configuration, the Unix socket, the controller transport and `MachineService`. The service serializes machine decisions, checks readiness, and routes requests to manual commands, job execution or recovery. Start at `MachineService::perform` for command admission, `on_event` for controller observations, and `manual` or `jog` for generated motion and its confirmation. [Service startup](../../service/serve.cpp) · [Dispatch and status](../../service/machine_service.cpp) · [Manual commands](../../service/manual_commands.cpp) · [Settings writes](../../service/settings_write.cpp)
 
 ## Machine configuration
 

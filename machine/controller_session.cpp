@@ -43,6 +43,7 @@ struct PendingLine {
     bool uncertain = false;
     std::optional<ControllerCommand> command;
     std::optional<ProgramStartProof> start_proof;
+    std::stop_token cancellation;
 };
 
 struct Deadline {
@@ -131,6 +132,14 @@ char realtime_byte(WriteKind kind) {
 }
 
 }  // namespace
+
+std::optional<double> SettingsObservation::value(unsigned setting_id) const {
+    if (!report) {
+        return std::nullopt;
+    }
+    const auto setting = report->find(setting_id);
+    return setting == report->end() ? std::nullopt : read_decimal(setting->second);
+}
 
 class ControllerSession::State : public std::enable_shared_from_this<State> {
  public:
@@ -248,7 +257,13 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         enqueue(line_id, line, std::nullopt, proof);
     }
 
-    void submit_command(LineId line_id, ControllerCommand command) {
+    void submit_command(LineId line_id, ControllerCommand command,
+                        std::optional<ProgramStartProof> proof = std::nullopt,
+                        std::stop_token cancellation = {}) {
+        if (std::holds_alternative<WriteSetting>(command) != proof.has_value()) {
+            publish_line(line_id, LineResult::invalid);
+            return;
+        }
         if (probe_ != Probe::complete || reset_pending_ || !pending_.empty() ||
             (std::holds_alternative<Home>(command) && !status_reliable_) ||
             (state_ != SessionState::ready && !alarm_suspended_) ||
@@ -268,14 +283,15 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
                 settings_.full_report = true;
                 settings_.report.emplace();
             }
-            enqueue(line_id, *bytes, command);
+            enqueue(line_id, *bytes, command, proof, std::move(cancellation));
         } else {
             publish_line(line_id, LineResult::invalid);
         }
     }
 
     void enqueue(LineId line_id, const std::string& line, std::optional<ControllerCommand> command,
-                 std::optional<ProgramStartProof> proof = std::nullopt) {
+                 std::optional<ProgramStartProof> proof = std::nullopt,
+                 std::stop_token cancellation = {}) {
         const auto bytes = line.size() + 1;
         if (window_ && bytes > *window_) {
             publish_line(line_id, LineResult::invalid);
@@ -285,7 +301,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             publish_line(line_id, LineResult::backpressure);
             return;
         }
-        pending_.push_back(PendingLine{line_id, line + '\n', std::nullopt, false, command, proof});
+        pending_.push_back(PendingLine{line_id, line + '\n', std::nullopt, false, command, proof,
+                                       std::move(cancellation)});
         reserved_ += bytes;
         if (!proof) {
             publish_line(line_id, LineResult::queued);
@@ -295,7 +312,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
 
     void request_status(StatusRequestId request) {
         if (!opened_ || reset_pending_ || probe_ == Probe::identity || status_pending_ ||
-            status_queued() || has_pending_home()) {
+            status_queued() || status_poll_deferred()) {
             notice(SessionReason::control_unavailable, request);
             return;
         }
@@ -473,9 +490,14 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             controls_, [](const ControlWrite& item) { return item.kind == WriteKind::status; });
     }
 
-    bool has_pending_home() const {
+    static bool defers_status(const ControllerCommand& command) {
+        return std::holds_alternative<Home>(command) ||
+               std::holds_alternative<WriteSetting>(command);
+    }
+
+    bool status_poll_deferred() const {
         return std::ranges::any_of(pending_, [](const PendingLine& line) {
-            return line.command && std::holds_alternative<Home>(*line.command) && !line.uncertain;
+            return line.command && defers_status(*line.command) && !line.uncertain;
         });
     }
 
@@ -536,20 +558,22 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             return;
         }
         const auto command = next->command;
-        if (command && std::holds_alternative<Home>(*command) && status_pending_) {
+        if (command && defers_status(*command) && status_pending_) {
             return;
         }
         if (const auto proof = next->start_proof) {
-            if (!start_proof_current(*proof)) {
+            if (next->cancellation.stop_requested() || !start_proof_current(*proof)) {
                 const auto line_id = next->line_id;
                 reserved_ -= next->bytes.size();
                 pending_.erase(next);
                 publish_line(line_id, LineResult::start_evidence_changed);
                 return;
             }
-            paused_ = false;
-            program_retired_ = false;
-            guarded_program_ = true;
+            if (!command) {
+                paused_ = false;
+                program_retired_ = false;
+                guarded_program_ = true;
+            }
             publish_line(next->line_id, LineResult::queued);
         } else if (!can_write(*next)) {
             reject_stale_command(next);
@@ -853,7 +877,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     }
 
     void on_reply_timeout() {
-        if (identifying_ || awaiting_command<ReadSettings>()) {
+        if (identifying_ || awaiting_command<ReadSettings>() || awaiting_command<WriteSetting>()) {
             end(SessionState::faulted, SessionReason::reply_timeout);
             return;
         }
@@ -941,6 +965,15 @@ void ControllerSession::submit_line(LineId line_id, std::string line) {
 
 void ControllerSession::submit_command(LineId line_id, ControllerCommand command) {
     state_->post([line_id, command](State& state) { state.submit_command(line_id, command); });
+}
+
+void ControllerSession::submit_settings_write(LineId line_id, WriteSetting write,
+                                              ProgramStartProof idle_proof,
+                                              std::stop_token cancellation) {
+    state_->post(
+        [line_id, write, idle_proof, cancellation = std::move(cancellation)](State& state) {
+            state.submit_command(line_id, write, idle_proof, cancellation);
+        });
 }
 
 void ControllerSession::request_status(StatusRequestId request) {

@@ -13,7 +13,6 @@ using machine::SessionState;
 
 constexpr auto kTick = std::chrono::milliseconds{50};
 constexpr auto kPollInterval = std::chrono::milliseconds{250};
-constexpr auto kFreshStatus = std::chrono::milliseconds{400};
 constexpr auto kReconnect = std::chrono::seconds{2};
 constexpr auto kSettingsRetry = std::chrono::seconds{2};
 constexpr std::size_t kEventHistory = 128;
@@ -87,6 +86,7 @@ void MachineService::start() {
 void MachineService::shutdown() {
     shutting_down_ = true;
     finish_settings(Outcome::unavailable, "service shut down during controller settings read");
+    interrupt_settings_write(Outcome::unavailable, "service shut down during settings write");
     fail_recovery("service shut down during recovery");
     if (job_ && !terminal(job_->snapshot().state)) {
         if (power_status_.blocks_motion) {
@@ -136,9 +136,15 @@ void MachineService::tick() {
         next_reconnect_ = now + kReconnect;
         session_.open();
     }
+    if (settings_write_ && settings_write_->phase == SettingsWritePhase::awaiting_idle &&
+        now >= settings_write_->idle_deadline) {
+        finish_settings_write(Outcome::unavailable, "fresh correlated Idle was not confirmed");
+    }
     request_controller_settings(now);
+    const bool writing_settings =
+        settings_write_ && settings_write_->phase == SettingsWritePhase::writing;
     const bool job_poll = job_ && job_controls_status(job_->snapshot().state);
-    if (!link_down && !poll_ && !job_poll && now >= next_poll_) {
+    if (!link_down && !poll_ && !job_poll && !writing_settings && now >= next_poll_) {
         poll_ = machine::StatusRequestId{next_status_++};
         next_poll_ = now + kPollInterval;
         session_.request_status(*poll_);
@@ -204,6 +210,8 @@ Json MachineService::perform(const Request& request, ClientId client) {
         }
         case Command::settings:
             return controller_settings(request, client);
+        case Command::settings_write:
+            return controller_settings_write(request, client);
         case Command::operation: {
             const auto requested_operation =
                 request.arguments.at("operation_id").get<std::string>();
@@ -245,8 +253,14 @@ Json MachineService::perform(const Request& request, ClientId client) {
                                                   : "configured UPS monitor is unavailable",
                                 .reason_code = blocked ? "power_blocked" : "power_unavailable"});
     }
-    if (shutting_down_ || active || settings_pending_) {
+    if (shutting_down_ || active || settings_pending_ || settings_write_) {
         return admission_error(command, kMachineBusy);
+    }
+    if (unresolved_setting_ && command != Command::unlock) {
+        return admission_error(command,
+                               {.outcome = "unavailable",
+                                .reason = "controller settings are awaiting reconciliation",
+                                .reason_code = "settings_unverified"});
     }
     if (!usable_controller()) {
         const bool identified = link_ == SessionState::ready || link_ == SessionState::suspended;
@@ -312,7 +326,8 @@ Json MachineService::response(std::string_view outcome, std::string_view reason)
 
 Json MachineService::admission_error(Command command, const AdmissionError& error) const {
     auto result = response(error.outcome, error.reason);
-    if (command == Command::home || command == Command::settings) {
+    if (command == Command::home || command == Command::settings ||
+        command == Command::settings_write) {
         result["reason_code"] = error.reason_code;
     }
     return result;
@@ -587,6 +602,7 @@ void MachineService::on_status(const machine::StatusObservation& status) {
     if (recovery_.active()) {
         apply_recovery(recovery_.status(status, recovery_evidence(Clock::now())));
     }
+    observe_settings_write_idle(status);
 }
 
 void MachineService::on_link(const machine::SessionChange& change) {
@@ -616,6 +632,9 @@ void MachineService::on_link(const machine::SessionChange& change) {
     finish_settings(Outcome::unavailable, reason.empty()
                                               ? "controller session changed during settings read"
                                               : std::string{reason});
+    interrupt_settings_write(
+        Outcome::unavailable,
+        reason.empty() ? "controller session changed during settings write" : std::string{reason});
     if (!controller_operation_) {
         return;
     }
@@ -634,7 +653,7 @@ void MachineService::on_link(const machine::SessionChange& change) {
 Json MachineService::controller_settings(const Request& request, ClientId client) {
     constexpr auto command = Command::settings;
     if (shutting_down_ || job_ || controller_operation_ || recovery_.active() ||
-        settings_pending_) {
+        settings_pending_ || settings_write_) {
         return admission_error(command, kMachineBusy);
     }
     const bool identified = link_ == SessionState::ready || link_ == SessionState::suspended;
@@ -663,14 +682,18 @@ Json MachineService::controller_settings(const Request& request, ClientId client
 
 void MachineService::request_controller_settings(Clock::time_point now) {
     if (shutting_down_ || job_ || controller_operation_ || recovery_.active() ||
-        settings_pending_ || (report_units_ && homing_enabled_) || now < next_settings_) {
+        settings_pending_ || settings_write_ || now < next_settings_) {
         return;
     }
     if (!usable_controller() || !status_ || status_->epoch != epoch_ || !fresh_status() ||
         !machine::controller_allows(machine::ReadSettings{}, status_->report.state)) {
         return;
     }
-    begin_settings_read(now, false);
+    if (unresolved_setting_ && supports_settings_write()) {
+        begin_settings_read(now, true);
+    } else if (!report_units_ || !homing_enabled_) {
+        begin_settings_read(now, false);
+    }
 }
 
 void MachineService::begin_settings_read(Clock::time_point now, bool full_report) {
@@ -681,7 +704,9 @@ void MachineService::begin_settings_read(Clock::time_point now, bool full_report
 
 void MachineService::on_settings(const machine::SettingsObservation& observed) {
     if (observed.epoch != epoch_ || observed.line != kSettingsLine || !settings_pending_ ||
-        shutting_down_ || (observed.full_report && settings_operation_.empty())) {
+        shutting_down_ ||
+        (observed.full_report && settings_operation_.empty() && !settings_write_ &&
+         !unresolved_setting_)) {
         return;
     }
     if (observed.full_report) {
@@ -701,10 +726,14 @@ void MachineService::on_settings(const machine::SettingsObservation& observed) {
         if (!complete) {
             if (changed) {
                 clear_controller_settings();
-                next_settings_ = Clock::now();
+                if (!unresolved_setting_) {
+                    next_settings_ = Clock::now();
+                }
             }
-            finish_settings(Outcome::failed,
-                            "controller settings report is incomplete or malformed");
+            constexpr std::string_view reason =
+                "controller settings report is incomplete or malformed";
+            finish_settings(Outcome::failed, std::string{reason});
+            interrupt_settings_write(Outcome::failed, std::string{reason});
             return;
         }
     }
@@ -713,6 +742,17 @@ void MachineService::on_settings(const machine::SettingsObservation& observed) {
     steps_per_mm_ = observed.steps_per_mm;
     arc_tolerance_mm_ = observed.arc_tolerance_mm;
     if (!observed.report) {
+        return;
+    }
+    if (settings_write_) {
+        observe_settings_write_report(*settings_write_, observed);
+        return;
+    }
+    if (unresolved_setting_ && !controller_operation_ && supports_settings_write() &&
+        observed.value(*unresolved_setting_)) {
+        unresolved_setting_.reset();
+    }
+    if (settings_operation_.empty()) {
         return;
     }
     auto settings = Json::object();
@@ -738,16 +778,17 @@ void MachineService::on_settings_line(const machine::LineEvent& line) {
         return;
     }
     settings_pending_ = false;
-    if (line.result == LineResult::uncertain) {
-        // Link retirement supplies the timeout, reset, or transport failure reason.
+    if (line.result == LineResult::uncertain || line.result == LineResult::acknowledged) {
+        // Link retirement supplies failures for ambiguous reads. The report precedes its reply.
         return;
     }
-    if (line.result == LineResult::rejected && line.controller_error) {
-        finish_settings(Outcome::failed, "controller rejected the settings query with error " +
-                                             std::to_string(*line.controller_error));
-    } else {
-        finish_settings(Outcome::unavailable, "controller settings query did not complete");
-    }
+    const bool rejected = line.result == LineResult::rejected && line.controller_error;
+    const auto outcome = rejected ? Outcome::failed : Outcome::unavailable;
+    const auto reason = rejected ? "controller rejected the settings query with error " +
+                                       std::to_string(*line.controller_error)
+                                 : "controller settings query did not complete";
+    finish_settings(outcome, reason);
+    interrupt_settings_write(outcome, reason);
 }
 
 void MachineService::finish_settings(Outcome outcome, std::string reason, Json details) {

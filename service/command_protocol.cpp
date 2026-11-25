@@ -61,6 +61,12 @@ bool optional_count(const Json& args, const char* field) {
 
 bool valid_arguments(Command command, const Json& args) {
     switch (command) {
+        case Command::settings_write:
+            return args.size() == 2 && args.contains("setting_id") && args.contains("value") &&
+                   args.at("setting_id").is_number_unsigned() &&
+                   args.at("setting_id").get<std::uint64_t>() <=
+                       std::numeric_limits<unsigned>::max() &&
+                   finite_number(args.at("value"));
         case Command::jog:
             return valid_jog(args);
         case Command::zero:

@@ -145,6 +145,8 @@ std::optional<std::string> encode_command(const ControllerCommand& command) {
                 return "$#";
             } else if constexpr (std::is_same_v<Command, ReadSettings>) {
                 return "$$";
+            } else if constexpr (std::is_same_v<Command, WriteSetting>) {
+                return '$' + std::to_string(item.setting_id) + '=' + std::to_string(item.value);
             } else if constexpr (std::is_same_v<Command, RecoveryContext>) {
                 return encode_context(item);
             } else if constexpr (std::is_same_v<Command, RecoveryMove>) {

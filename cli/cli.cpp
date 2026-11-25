@@ -29,6 +29,8 @@ struct Arguments {
     std::optional<double> feed;
     double distance_mm = 0;
     std::optional<std::uint64_t> cursor;
+    unsigned setting_id = 0;
+    double setting_value = 0;
     bool soft = false;
 };
 
@@ -44,6 +46,10 @@ struct Options {
 
 void add_arguments(CLI::App& sub, Command command, Arguments& args) {
     switch (command) {
+        case Command::settings_write:
+            sub.add_option("setting_id", args.setting_id, "Numeric GRBL setting ID")->required();
+            sub.add_option("value", args.setting_value, "Setting value")->required();
+            break;
         case Command::jog:
             sub.add_option("axis", args.axis, "x, y, or z")->required();
             sub.add_option("distance_mm", args.distance_mm, "Signed distance in millimeters")
@@ -102,6 +108,10 @@ void configure(CLI::App& app, Options& options) {
 Json request_arguments(Command command, const Arguments& arguments) {
     auto result = Json::object();
     switch (command) {
+        case Command::settings_write:
+            result["setting_id"] = arguments.setting_id;
+            result["value"] = arguments.setting_value;
+            break;
         case Command::run:
             result["file"] =
                 std::filesystem::absolute(arguments.target).lexically_normal().string();

@@ -44,6 +44,16 @@ using Path = std::filesystem::path;
 constexpr auto kWait = 6s;
 constexpr std::size_t kReadBufferBytes = 512;
 constexpr int kHomeZ = -5;
+constexpr unsigned kSoftLimitsSetting = 20;
+constexpr unsigned kHardLimitsSetting = 21;
+constexpr unsigned kXTravelSetting = 130;
+constexpr unsigned kZTravelSetting = 132;
+constexpr unsigned kStockXTravelMm = 400;
+constexpr unsigned kApprovedXTravelMm = 435;
+constexpr unsigned kOvertravelXMillimeters = 436;
+constexpr unsigned kDriftedXTravelMm = 430;
+constexpr unsigned kStockZTravelMm = 80;
+constexpr unsigned kApprovedZTravelMm = 75;
 
 char** environment() {
 #ifdef __APPLE__
@@ -137,6 +147,13 @@ class TestController {
     };
 
     enum class SettingsReply : std::uint8_t { complete, incomplete, malformed, restart, silent };
+    enum class SettingsWriteReply : std::uint8_t {
+        ok,
+        mismatch,
+        silent,
+        stall_readback,
+        travel_drift
+    };
 
     explicit TestController(Config config) : config_(config) {
         if (descriptor_ < 0) {
@@ -196,6 +213,9 @@ class TestController {
     void change_offset_during_confirmation() { change_offset_on_modes_ = true; }
     void report_intermittent_offset() { intermittent_offset_ = true; }
     void settings_reply(SettingsReply reply) { settings_reply_ = reply; }
+    void settings_write_reply(SettingsWriteReply reply) { settings_write_reply_ = reply; }
+    void set_x_travel(unsigned millimeters) { x_travel_mm_ = millimeters; }
+    [[nodiscard]] unsigned status_requests() const { return status_requests_; }
     void silence_next_reset() { silence_reset_ = true; }
     void set_soft_limits(bool enabled) { soft_limits_ = enabled; }
     void set_report_inches() { report_inches_ = true; }
@@ -287,6 +307,7 @@ class TestController {
         }
         switch (byte) {
             case '?':
+                ++status_requests_;
                 if (suppress_status_ || home_reply_pending_) {
                     ++suppressed_statuses_;
                 } else {
@@ -375,6 +396,8 @@ class TestController {
         } else if (line_ == "$$") {
             read_settings();
             return;
+        } else if (write_setting()) {
+            return;
         } else if (line_ == "$G") {
             ++mode_reads_;
             omit_next_offset_ = intermittent_offset_;
@@ -411,6 +434,35 @@ class TestController {
         reply("ok\r\n");
     }
 
+    bool write_setting() {
+        const bool x_travel = line_ == "$130=435";
+        const bool y_travel = line_ == "$131=400";
+        const bool z_travel = line_ == "$132=75";
+        const bool soft_limits = line_ == "$20=0" || line_ == "$20=1";
+        if (!x_travel && !y_travel && !z_travel && !soft_limits) {
+            return false;
+        }
+
+        const auto mode = settings_write_reply_.exchange(SettingsWriteReply::ok);
+        if (x_travel) {
+            x_travel_mm_ =
+                mode == SettingsWriteReply::mismatch ? kDriftedXTravelMm : kApprovedXTravelMm;
+        } else if (z_travel) {
+            z_travel_changed_ = true;
+        } else if (soft_limits) {
+            soft_limits_ = line_ == "$20=1";
+        }
+        if (mode == SettingsWriteReply::stall_readback) {
+            settings_reply_ = SettingsReply::silent;
+        } else if (mode == SettingsWriteReply::travel_drift) {
+            x_travel_mm_ = kDriftedXTravelMm;
+        }
+        if (mode != SettingsWriteReply::silent) {
+            reply("ok\r\n");
+        }
+        return true;
+    }
+
     void read_settings() {
         const auto mode = settings_reply_.exchange(SettingsReply::complete);
         reply("$0=10\r\n$1=25\r\n$2=0\r\n$3=0\r\n$4=0\r\n$5=0\r\n$6=0\r\n");
@@ -432,10 +484,10 @@ class TestController {
             "$30=10000\r\n$31=0\r\n$32=0\r\n"
             "$100=100.000 (x steps/mm)\r\n$101=100.000\r\n$102=100.000\r\n"
             "$110=1500.000\r\n$111=1500.000\r\n$112=500.000\r\n"
-            "$120=10.000\r\n$121=10.000\r\n$122=10.000\r\n"
-            "$130=400.000\r\n$131=400.000\r\n");
+            "$120=10.000\r\n$121=10.000\r\n$122=10.000\r\n");
+        reply("$130=" + std::to_string(x_travel_mm_.load()) + ".000\r\n$131=400.000\r\n");
         if (mode != SettingsReply::incomplete) {
-            reply("$132=80.000\r\n");
+            reply(z_travel_changed_ ? "$132=75.000\r\n" : "$132=80.000\r\n");
         }
         if (config_.gd32) {
             reply(
@@ -505,12 +557,16 @@ class TestController {
     std::atomic_bool finish_home_{false};
     std::atomic_bool release_status_{false};
     std::atomic_uint suppressed_statuses_{0};
+    std::atomic_uint status_requests_{0};
     bool home_reply_pending_ = false;
     mutable std::mutex trace_mutex_;
     std::vector<WireLine> trace_;
     std::vector<std::string> command_trace_;
     std::vector<std::string> program_trace_;
     std::atomic<SettingsReply> settings_reply_{SettingsReply::complete};
+    std::atomic<SettingsWriteReply> settings_write_reply_{SettingsWriteReply::ok};
+    std::atomic_uint x_travel_mm_{kStockXTravelMm};
+    bool z_travel_changed_ = false;
     std::atomic_bool soft_limits_{false};
     std::atomic_bool report_inches_{false};
     std::atomic_bool silence_reset_{false};
@@ -592,17 +648,22 @@ struct Fixture {
     std::unique_ptr<TestController> controller;
     Path root = temporary.path();
     Path socket = root / "machine.sock";
+    Path controller_port = root / "controller";
     Path program = root / "job.nc";
     Path config = root / "settings.toml";
     std::unique_ptr<Process> service;
     std::string machine_config;
     std::string envelope;
+    std::string machine_id;
+    std::string machine_dialect;
 
     struct MachineConfig {
         std::string_view text;
         std::string_view envelope =
             "verified=true\nx_min=-20\nx_max=20\ny_min=-20\ny_max=20\nz_min=-20\nz_max=0\n";
         TestController::Config controller{};
+        std::string_view id = "test";
+        std::string_view dialect = "grbl";
     };
 
     explicit Fixture(std::string_view power_config = {}) : Fixture(MachineConfig{}, power_config) {}
@@ -610,7 +671,9 @@ struct Fixture {
     explicit Fixture(MachineConfig machine, std::string_view power_config = {})
         : controller_config(machine.controller),
           machine_config(machine.text),
-          envelope(machine.envelope) {
+          envelope(machine.envelope),
+          machine_id(machine.id),
+          machine_dialect(machine.dialect) {
         std::ofstream(config)
             << "[job]\nmachine_profile='machine.toml'\njournal_root='jobs'\ncheckpoint_seconds=0\n"
             << power_config;
@@ -623,11 +686,23 @@ struct Fixture {
         start();
     }
 
+    void replace_controller(
+        unsigned x_travel_mm = kStockXTravelMm,
+        TestController::SettingsReply settings_reply = TestController::SettingsReply::complete) {
+        auto replacement = std::make_unique<TestController>(controller_config);
+        replacement->set_x_travel(x_travel_mm);
+        replacement->settings_reply(settings_reply);
+        const auto next_port = root / "controller.next";
+        std::filesystem::create_symlink(replacement->port(), next_port);
+        std::filesystem::rename(next_port, controller_port);
+        controller = std::move(replacement);
+    }
+
     void start() {
-        controller = std::make_unique<TestController>(controller_config);
+        replace_controller();
         std::ofstream(root / "machine.toml")
-            << "[machine]\nid='test'\nname='GRBL test fixture'\ncontroller='grbl'\nport='"
-            << controller->port() << "'\n[envelope]\n"
+            << "[machine]\nid='" << machine_id << "'\nname='GRBL test fixture'\ncontroller='"
+            << machine_dialect << "'\nport='" << controller_port.string() << "'\n[envelope]\n"
             << envelope << machine_config;
         service = spawn_service("service");
         eventually([this] {
@@ -766,6 +841,314 @@ TEST_CASE("CLI and socket settings read the full controller report each time", "
     CHECK(second.at("details") == expected);
     expected_wire.insert(expected_wire.end(), {"$$", "$$"});
     CHECK(rig.controller->command_trace() == expected_wire);
+}
+
+constexpr Fixture::MachineConfig kGenmitsuSettingsMachine{
+    .text = {}, .controller = {.gd32 = true}, .id = "genmitsu-4040"};
+
+Json write_setting(io::LocalClient& connection, unsigned setting_id, double value,
+                   std::string_view request_id) {
+    return request(connection, "settings-write", {{"setting_id", setting_id}, {"value", value}},
+                   request_id);
+}
+
+void check_setting_result(const Json& result, Json expected) {
+    expected["machine_id"] = "genmitsu-4040";
+    expected["epoch"] = result.at("state_before").at("epoch");
+    CHECK(result.at("details") == expected);
+}
+
+void wait_for_fresh_idle(io::LocalClient& observer) {
+    eventually([&] {
+        const auto state = request(observer, "status").at("state");
+        const auto& controller = state.at("controller");
+        return controller.is_object() && controller.at("fresh") == true &&
+               controller.at("state") == "Idle";
+    });
+}
+
+TEST_CASE("CLI and socket settings writes verify the Genmitsu readback", "[settings-write]") {
+    Fixture rig{kGenmitsuSettingsMachine};
+    auto observer = rig.client();
+    const auto discovered = request(*observer, "discover");
+    CHECK(std::ranges::any_of(discovered.at("commands"), [](const auto& spec) {
+        return spec.at("command") == "settings-write" && spec.at("class") == "system" &&
+               spec.at("arguments") == "setting_id,value";
+    }));
+    home(*observer);
+    const auto premature = wait_operation(
+        *observer, write_setting(*observer, kSoftLimitsSetting, 1, "enable-with-old-travel"));
+    CHECK(premature.at("outcome") == "failed");
+    CHECK(std::ranges::count(rig.controller->command_trace(), "$20=1") == 0);
+    auto expected_wire = rig.controller->command_trace();
+    const auto output = rig.cli({"settings-write", "130", "435.000"});
+    REQUIRE(output.status == 0);
+    const auto changed = Json::parse(output.output);
+    CHECK(changed.at("outcome") == "completed");
+    CHECK(changed.at("details").at("epoch") == discovered.at("state").at("epoch"));
+    check_setting_result(changed, {{"setting_id", kXTravelSetting},
+                                   {"previous", kStockXTravelMm},
+                                   {"requested", kApprovedXTravelMm},
+                                   {"observed", kApprovedXTravelMm}});
+    expected_wire.insert(expected_wire.end(), {"$$", "$130=435", "$$"});
+    CHECK(rig.controller->command_trace() == expected_wire);
+    CHECK(changed.at("state_after").at("machine_reference") == false);
+    CHECK(changed.at("state_after").at("verified_jog_envelope") == true);
+
+    wait_for_fresh_idle(*observer);
+    const auto jog = request(*observer, "jog", {{"axis", "x"}, {"distance_mm", 1}}, "unhomed-jog");
+    CHECK(jog.at("outcome") == "rejected");
+    const auto old_home = write_setting(*observer, kSoftLimitsSetting, 1, "enable-before-home");
+    CHECK(old_home.at("reason_code") == "home_required");
+    const auto changed_z = wait_operation(
+        *observer,
+        write_setting(*observer, kZTravelSetting, kApprovedZTravelMm, "change-z-travel"));
+    CHECK(changed_z.at("outcome") == "completed");
+    check_setting_result(changed_z, {{"setting_id", kZTravelSetting},
+                                     {"previous", kStockZTravelMm},
+                                     {"requested", kApprovedZTravelMm},
+                                     {"observed", kApprovedZTravelMm}});
+    wait_for_fresh_idle(*observer);
+    const auto rehome =
+        wait_operation(*observer, request(*observer, "home", Json::object(), "home-after-travel"));
+    REQUIRE(rehome.at("outcome") == "completed");
+
+    const auto enabled =
+        wait_operation(*observer, write_setting(*observer, kSoftLimitsSetting, 1, "enable-limits"));
+    CHECK(enabled.at("service_id") == discovered.at("service_id"));
+    CHECK(enabled.at("outcome") == "completed");
+    check_setting_result(
+        enabled,
+        {{"setting_id", kSoftLimitsSetting}, {"previous", 0}, {"requested", 1}, {"observed", 1}});
+    const auto replay = write_setting(*observer, kSoftLimitsSetting, 1, "enable-limits");
+    CHECK(replay == enabled);
+    const auto disabled = wait_operation(
+        *observer, write_setting(*observer, kSoftLimitsSetting, 0, "disable-limits"));
+    CHECK(disabled.at("outcome") == "completed");
+    check_setting_result(
+        disabled,
+        {{"setting_id", kSoftLimitsSetting}, {"previous", 1}, {"requested", 0}, {"observed", 0}});
+
+    const auto report = wait_operation(
+        *observer, request(*observer, "settings", Json::object(), "verify-written-settings"));
+    REQUIRE(report.at("outcome") == "completed");
+    CHECK(report.at("details").at("settings").at("130") == "435.000");
+    CHECK(report.at("details").at("settings").at("132") == "75.000");
+    CHECK(report.at("details").at("settings").at("20") == "0");
+    CHECK(rig.controller->program_trace().empty());
+    CHECK(rig.controller->homes() == 2);
+}
+
+TEST_CASE("Firmware travel writes preserve the installed program bounds", "[settings-write]") {
+    Fixture rig{kGenmitsuSettingsMachine};
+    auto observer = rig.client();
+    const auto changed = wait_operation(
+        *observer,
+        write_setting(*observer, kXTravelSetting, kApprovedXTravelMm, "travel-for-preflight"));
+    REQUIRE(changed.at("outcome") == "completed");
+    wait_for_fresh_idle(*observer);
+    home(*observer);
+    std::ofstream(rig.program) << "G1X21G21G90F100\n";
+    const auto run = wait_operation(
+        *observer,
+        request(*observer, "run", {{"file", rig.program.string()}}, "run-outside-profile"));
+    CHECK(run.at("outcome") == "failed");
+    CHECK(rig.controller->program_trace().empty());
+}
+
+TEST_CASE("Unsupported settings writes leave the controller untouched", "[settings-write]") {
+    auto config = kGenmitsuSettingsMachine;
+    unsigned setting_id = kXTravelSetting;
+    double value = kApprovedXTravelMm;
+    std::string_view outcome = "rejected";
+    std::string_view reason = "invalid_value";
+    SECTION("An invalid travel value") { value = kOvertravelXMillimeters; }
+    SECTION("A read-only setting") {
+        setting_id = kHardLimitsSetting;
+        value = 1;
+        reason = "unsupported_setting";
+    }
+    SECTION("An AltMill grblHAL controller") {
+        config.id = "altmill-01";
+        config.dialect = "grblhal";
+        config.controller = {.grblhal = true};
+        outcome = "unavailable";
+        reason = "unsupported_controller";
+    }
+    SECTION("The installation ID cannot qualify another firmware build") {
+        config.controller = {};
+        outcome = "unavailable";
+        reason = "unsupported_controller";
+    }
+    SECTION("The firmware build cannot qualify another installation") {
+        config.id = "other-genmitsu";
+        outcome = "unavailable";
+        reason = "unsupported_controller";
+    }
+    Fixture rig{config};
+    auto observer = rig.client();
+    const auto before = rig.controller->command_trace();
+    const auto result = write_setting(*observer, setting_id, value, "rejected-settings-write");
+    CHECK(result.at("outcome") == outcome);
+    CHECK(result.at("reason_code") == reason);
+    CHECK_FALSE(result.contains("operation_id"));
+    CHECK(rig.controller->command_trace() == before);
+}
+
+TEST_CASE("An Idle GRBL cannot accept a settings write while Sender stages a job",
+          "[settings-write]") {
+    Fixture rig{kGenmitsuSettingsMachine};
+    auto observer = rig.client();
+    home(*observer);
+    rig.controller->suppress_status();
+    const auto run =
+        request(*observer, "run", {{"file", rig.program.string()}}, "stage-while-idle");
+    REQUIRE(run.at("outcome") == "accepted");
+    const auto status = request(*observer, "status").at("state");
+    REQUIRE(status.at("controller").at("state") == "Idle");
+    const auto denied =
+        write_setting(*observer, kXTravelSetting, kApprovedXTravelMm, "settings-during-staging");
+    CHECK(denied.at("outcome") == "rejected");
+    CHECK(denied.at("reason_code") == "busy");
+    CHECK_FALSE(denied.contains("operation_id"));
+    CHECK(std::ranges::count(rig.controller->command_trace(), "$130=435") == 0);
+}
+
+TEST_CASE("A settings mismatch reports the changed value and retires the home",
+          "[settings-write]") {
+    Fixture rig{kGenmitsuSettingsMachine};
+    auto observer = rig.client();
+    home(*observer);
+    rig.controller->settings_write_reply(TestController::SettingsWriteReply::mismatch);
+    const auto result = wait_operation(
+        *observer,
+        write_setting(*observer, kXTravelSetting, kApprovedXTravelMm, "mismatched-write"));
+    CHECK(result.at("outcome") == "failed");
+    check_setting_result(result, {{"setting_id", kXTravelSetting},
+                                  {"previous", kStockXTravelMm},
+                                  {"requested", kApprovedXTravelMm},
+                                  {"observed", kDriftedXTravelMm}});
+    CHECK(result.at("state_after").at("machine_reference") == false);
+    CHECK(rig.controller->program_trace().empty());
+}
+
+TEST_CASE("Soft limits verification catches a change in another travel setting",
+          "[settings-write]") {
+    Fixture rig{kGenmitsuSettingsMachine};
+    auto observer = rig.client();
+    rig.controller->set_x_travel(kApprovedXTravelMm);
+    const auto changed_z = wait_operation(
+        *observer,
+        write_setting(*observer, kZTravelSetting, kApprovedZTravelMm, "travel-before-enable"));
+    REQUIRE(changed_z.at("outcome") == "completed");
+    wait_for_fresh_idle(*observer);
+    home(*observer);
+    rig.controller->settings_write_reply(TestController::SettingsWriteReply::travel_drift);
+    const auto result = wait_operation(
+        *observer, write_setting(*observer, kSoftLimitsSetting, 1, "enable-with-travel-drift"));
+    CHECK(result.at("outcome") == "failed");
+    check_setting_result(
+        result,
+        {{"setting_id", kSoftLimitsSetting}, {"previous", 0}, {"requested", 1}, {"observed", 1}});
+    CHECK(result.at("state_after").at("machine_reference") == false);
+    CHECK(rig.controller->program_trace().empty());
+}
+
+Json check_uncertain_setting(io::LocalClient& observer, const Json& operation,
+                             std::uint64_t epoch) {
+    const auto result =
+        wait_operation(observer, operation, machine::SessionOptions::kDefaultReplyTimeout + kWait);
+    CHECK(result.at("outcome") == "uncertain");
+    check_setting_result(result, {{"setting_id", kXTravelSetting},
+                                  {"previous", kStockXTravelMm},
+                                  {"requested", kApprovedXTravelMm},
+                                  {"observed", nullptr}});
+    CHECK(result.at("details").at("epoch") == epoch);
+    return result;
+}
+
+void wait_for_settings_reconnection(io::LocalClient& observer, std::uint64_t epoch) {
+    eventually([&] {
+        const auto state = request(observer, "status").at("state");
+        return state.at("connection") == "ready" && state.at("report_units") == "mm" &&
+               state.at("epoch") > epoch;
+    });
+    wait_for_fresh_idle(observer);
+}
+
+void check_write_after_reconciliation(const Fixture& rig, io::LocalClient& observer,
+                                      const Json& uncertain) {
+    const auto result =
+        write_setting(observer, kXTravelSetting, kApprovedXTravelMm, "interrupted-settings-write");
+    CHECK(result == uncertain);
+    const auto next = wait_operation(
+        observer, write_setting(observer, kZTravelSetting, kApprovedZTravelMm, "new-write"));
+    CAPTURE(next.dump());
+    CHECK(next.at("outcome") == "completed");
+    CHECK(rig.controller->program_trace().empty());
+}
+
+TEST_CASE("A settings write with a lost acknowledgment is reconciled without replay",
+          "[settings-write]") {
+    Fixture rig{kGenmitsuSettingsMachine};
+    auto observer = rig.client();
+    const auto epoch = request(*observer, "status").at("state").at("epoch").get<std::uint64_t>();
+    const auto original_reads = std::ranges::count(rig.controller->command_trace(), "$$");
+    rig.controller->settings_write_reply(TestController::SettingsWriteReply::silent);
+    const auto operation =
+        write_setting(*observer, kXTravelSetting, kApprovedXTravelMm, "interrupted-settings-write");
+    REQUIRE(operation.at("outcome") == "accepted");
+    eventually(
+        [&] { return std::ranges::count(rig.controller->command_trace(), "$130=435") == 1; });
+
+    // Cross a full polling interval while the write remains unanswered.
+    constexpr auto kPollingWindow = 400ms;
+    const auto status_requests = rig.controller->status_requests();
+    std::this_thread::sleep_for(kPollingWindow);
+    CHECK(rig.controller->status_requests() == status_requests);
+    const auto blocked = write_setting(*observer, kZTravelSetting, kApprovedZTravelMm,
+                                       "write-while-waiting-for-reply");
+    CHECK(blocked.at("reason_code") == "busy");
+
+    const auto result = check_uncertain_setting(*observer, operation, epoch);
+    wait_for_settings_reconnection(*observer, epoch);
+    const auto wire = rig.controller->command_trace();
+    CHECK(std::ranges::count(wire, "$$") == original_reads + 2);
+    CHECK(std::ranges::count(wire, "$130=435") == 1);
+    check_write_after_reconciliation(rig, *observer, result);
+}
+
+TEST_CASE(
+    "A disconnect during settings verification requires complete readback before another write",
+    "[settings-write]") {
+    Fixture rig{kGenmitsuSettingsMachine};
+    auto observer = rig.client();
+    const auto epoch = request(*observer, "status").at("state").at("epoch").get<std::uint64_t>();
+    const auto original_reads = std::ranges::count(rig.controller->command_trace(), "$$");
+    rig.controller->settings_write_reply(TestController::SettingsWriteReply::stall_readback);
+    const auto operation =
+        write_setting(*observer, kXTravelSetting, kApprovedXTravelMm, "interrupted-settings-write");
+    REQUIRE(operation.at("outcome") == "accepted");
+    eventually([&] {
+        return std::ranges::count(rig.controller->command_trace(), "$$") == original_reads + 2;
+    });
+    CHECK(std::ranges::count(rig.controller->command_trace(), "$130=435") == 1);
+    rig.replace_controller(kApprovedXTravelMm, TestController::SettingsReply::incomplete);
+
+    const auto result = check_uncertain_setting(*observer, operation, epoch);
+    eventually([&] { return std::ranges::count(rig.controller->command_trace(), "$$") == 1; });
+    eventually([&] {
+        const auto denied = write_setting(*observer, kZTravelSetting, kApprovedZTravelMm,
+                                          "write-before-reconciliation");
+        return denied.value("reason_code", "") == "settings_unverified";
+    });
+    CHECK(std::ranges::count(rig.controller->command_trace(), "$132=75") == 0);
+
+    wait_for_settings_reconnection(*observer, epoch);
+    const auto wire = rig.controller->command_trace();
+    CHECK(std::ranges::count(wire, "$$") == 2);
+    CHECK(std::ranges::count(wire, "$130=435") == 0);
+    check_write_after_reconciliation(rig, *observer, result);
 }
 
 TEST_CASE("Settings readback refreshes units and invalidates old motion evidence", "[settings]") {

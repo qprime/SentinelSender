@@ -1,5 +1,5 @@
 add_library(sentinel_service STATIC command_protocol.cpp machine_service.cpp manual_commands.cpp
-    job_commands.cpp recovery_commands.cpp recovery_workflow.cpp power.cpp serve.cpp)
+    job_commands.cpp recovery_commands.cpp recovery_workflow.cpp settings_write.cpp power.cpp serve.cpp)
 target_include_directories(sentinel_service PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(sentinel_service PUBLIC sentinel_io PRIVATE nlohmann_json::nlohmann_json)
 sentinel_configure_target(sentinel_service)
