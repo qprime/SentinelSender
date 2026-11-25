@@ -46,12 +46,27 @@ bool valid_jog(const Json& args) {
 
 bool valid_path(const Json& args) {
     const auto field = args.find("file");
-    if (field == args.end() || !field->is_string() || args.size() != 1) {
+    if (field == args.end() || !field->is_string()) {
         return false;
     }
     const auto& name = field->get_ref<const std::string&>();
     return !name.empty() && name.front() == '/' && name.size() <= kMaximumPathLength &&
            name.find('\0') == std::string::npos;
+}
+
+bool valid_run(const Json& args) {
+    if (!valid_path(args)) {
+        return false;
+    }
+    const auto kind = args.find("managed");
+    if (kind == args.end()) {
+        return args.size() == 1;
+    }
+    const auto retract = args.find("retract_z_mm");
+    return (*kind == "marker" || *kind == "carve") && args.contains("entry_x_mm") &&
+           args.contains("entry_y_mm") && finite_number(args.at("entry_x_mm")) &&
+           finite_number(args.at("entry_y_mm")) && args.size() == 4U + args.count("retract_z_mm") &&
+           (retract == args.end() || (finite_number(*retract) && retract->get<double>() > 0));
 }
 
 bool optional_count(const Json& args, const char* field) {
@@ -72,8 +87,14 @@ bool valid_arguments(Command command, const Json& args) {
         case Command::zero:
             return args.empty() ||
                    (args.size() == 1 && args.contains("axis") && valid_axis(args.at("axis"), true));
+        case Command::probe_z:
+            return args.size() == 3 && args.contains("travel_mm") &&
+                   args.contains("feed_mm_per_min") && args.contains("plate_offset_mm") &&
+                   finite_number(args.at("travel_mm")) &&
+                   finite_number(args.at("feed_mm_per_min")) &&
+                   finite_number(args.at("plate_offset_mm"));
         case Command::run:
-            return valid_path(args);
+            return valid_run(args);
         case Command::operation:
             return args.size() == 1 && valid_id(args, "operation_id");
         case Command::events:

@@ -27,6 +27,34 @@ std::optional<Failure> check(std::string_view text, Coordinates machine,
                                 kBounds);
 }
 
+TEST_CASE("Managed preflight rejects an unreachable work-zero return before execution") {
+    const auto parsed = parse_program("G0Z2\nG1X8Y5F60\n", kLineLimit);
+    REQUIRE(std::holds_alternative<Program>(parsed));
+    ModalState modes;
+    apply_program_modes(modes, "G0G54G17G21G90G94M5");
+    const PreflightStart start{.machine = {5, 5, -5, {}},
+                               .work_offset = {-1, 5, -5, {}},
+                               .modes = modes,
+                               .steps_per_mm = {100, 100, 100}};
+    const ManagedRunOptions options{ManagedRunKind::carve, {6, 0, 0, {}}, {.retract_z_mm = 3}};
+    const auto checked = plan_managed_run(std::get<Program>(parsed), start, kBounds, options, {});
+    REQUIRE(std::holds_alternative<Failure>(checked));
+    CHECK(std::get<Failure>(checked).detail.starts_with("managed finish:"));
+}
+
+TEST_CASE("Generated paths reject step rounding through the installed limit") {
+    constexpr TravelPrecision precision{{100, 100, 100}, 0.0005, kReportErrorMm};
+    constexpr Envelope upper_bound{{0, 0, -20, {}}, {20, 20, -1.003, {}}};
+    constexpr Envelope lower_bound{{0, 0, -1.997, {}}, {20, 20, 0, {}}};
+    const Coordinates start{5, 5, -1.5, {}};
+    const ClearanceMoveEvidence raise{ClearanceMoveKind::raise, {5, 5, -1.004, {}}, 60};
+    CHECK(check_clearance_move(start, raise, upper_bound, precision));
+    constexpr double kRoundedOutsideMm = 0.496;
+    constexpr double kWithinLimitMm = 0.48;
+    CHECK(check_probe_travel(start, kRoundedOutsideMm, lower_bound, precision));
+    CHECK_FALSE(check_probe_travel(start, kWithinLimitMm, lower_bound, precision));
+}
+
 TEST_CASE("Travel preflight follows initial and programmed frame and distance modes") {
     const Coordinates start{5, 5, -5, {}};
     CHECK_FALSE(check("G91\nG0X2\nX-1\nG90G20\nG1Y.5F1\nG21\nM5\nM2\n", start));

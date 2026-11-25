@@ -226,7 +226,8 @@ Json MachineService::abort_controller(const Request& request, ClientId client) {
     const bool active_home = controller_operation_ &&
                              controller_operation_->command == Command::home && usable_controller();
     const bool active_settings_write = settings_write_ && usable_controller();
-    if ((!fresh_status() && !active_home && !active_settings_write) || !status_ ||
+    const bool active_probe = probe_ && usable_controller();
+    if ((!fresh_status() && !active_home && !active_settings_write && !active_probe) || !status_ ||
         status_->report.state == ControllerState::unknown || profile_.controller != "grbl") {
         return response("unavailable", "no recognized live GRBL controller for abort");
     }
@@ -259,12 +260,7 @@ void MachineService::on_line(const machine::LineEvent& line) {
     if (line.epoch != epoch_) {
         return;
     }
-    if (line.line == kSettingsLine) {
-        on_settings_line(line);
-        return;
-    }
-    if (settings_write_ && line.line == kSettingsWriteLine) {
-        on_settings_write_line(*settings_write_, line);
+    if (dispatch_manual_readback(line)) {
         return;
     }
     if (!controller_operation_) {
@@ -316,6 +312,26 @@ void MachineService::on_line(const machine::LineEvent& line) {
     }
 }
 
+bool MachineService::dispatch_manual_readback(const machine::LineEvent& line) {
+    if (line.line == kSettingsLine) {
+        on_settings_line(line);
+        return true;
+    }
+    if (settings_write_ && line.line == kSettingsWriteLine) {
+        on_settings_write_line(*settings_write_, line);
+        return true;
+    }
+    if (managed_motion_ && line.line == managed_motion_->line) {
+        on_managed_line(line);
+        return true;
+    }
+    if (probe_ && line.line == probe_->line) {
+        on_probe_line(line);
+        return true;
+    }
+    return false;
+}
+
 bool MachineService::position_reached(const machine::StatusObservation& status) const {
     if (!controller_operation_ || !report_units_) {
         return false;
@@ -363,28 +379,50 @@ void MachineService::consider_controller_result(const machine::StatusObservation
         if (command == Command::home) {
             homed_ = true;
             latest_home_ = setup_revision_;
-        } else if (command == Command::zero && report_units_) {
-            zero_axes_ |= zero_mask(controller_operation_->axis);
-            zero_verified_ = homed_ && zero_axes_ == kZeroAll;
-            if (const auto offset =
-                    reported_coordinates(status.report.work_offset, *report_units_)) {
-                recovery_offset_ = OffsetObservation{*offset, status.observed_at};
+        } else if (command == Command::zero) {
+            const auto position = observed_frames(status);
+            if (!position.verified || !position.offset) {
+                return;
             }
+            record_work_zero(controller_operation_->axis, *position.offset);
+            recovery_offset_ = OffsetObservation{*position.offset, status.observed_at};
         }
         complete_controller(Outcome::completed);
     }
 }
 
-void MachineService::complete_controller(Outcome outcome, std::string reason) {
+void MachineService::record_work_zero(Axis axis, const core::Coordinates& offset) {
+    const auto mask = zero_mask(axis);
+    if ((mask & kZeroX) != 0) {
+        verified_work_offset_.x_mm = offset.x_mm;
+    }
+    if ((mask & kZeroY) != 0) {
+        verified_work_offset_.y_mm = offset.y_mm;
+    }
+    if ((mask & kZeroZ) != 0) {
+        verified_work_offset_.z_mm = offset.z_mm;
+    }
+    zero_axes_ |= mask;
+    zero_verified_ = homed_ && zero_axes_ == kZeroAll;
+}
+
+void MachineService::complete_controller(Outcome outcome, std::string reason, Json details) {
     if (!controller_operation_) {
         return;
+    }
+    if (probe_) {
+        probe_->cancellation.request_stop();
+        probe_.reset();
     }
     const auto operation = std::exchange(controller_operation_, std::nullopt);
     if (operation) {
         if (!operation->cancellation_id.empty() && outcome != Outcome::cancelled) {
             finish(operation->cancellation_id, outcome, reason);
         }
-        finish(operation->operation_id, outcome, std::move(reason));
+        finish(operation->operation_id, outcome, std::move(reason), std::move(details));
+        if (operation->command == Command::run) {
+            clear_managed_run();
+        }
     }
 }
 

@@ -31,6 +31,17 @@ Recovery accepts three linear axes, G0/G1, and nonhelical XY G2/G3 with I/J cent
 
 Soft recovery counts the full geometric length of replayed cutting moves even where the cutter passes through air. It excludes rapid and generated repositioning moves. A cutting block that crosses the configured distance runs to completion at reduced feed. The following cutting block restores its programmed feed. The staged bytes, axes, and arc centers are preserved.
 
+## Shared clearance planning
+
+Recovery and managed runs share the envelope-checked raise and XY traverse
+planner. Both convert the selected clearance and target through the verified
+work offset and preserve a higher starting Z. For recovery the target is
+the approved checkpoint, and the existing setup, spindle, and replay
+approvals control the approach. A managed run uses its declared entry and
+finishes at work X0 Y0. Its generated clearance jogs leave the staged
+program's modal state intact. Replay from a checkpoint follows the recovery
+workflow and does not invoke the original run's managed finish.
+
 ## Interruption
 
 A failure during preparation or positioning ends the active recovery attempt. The service records interruption when a new durable run was already staged and inhibits any further replay. If a generated controller command might still be pending or the spindle might be running, the service requests a controller reset. A new attempt requires fresh setup and a verified controller state. The previous checkpoint remains available for reassessment. If the staged bytes were changed or lost, stop the service and restore the exact original bytes to that run’s `program.nc`, or start a new job. The new run's journal ties the selected checkpoint and setup, positioning, and spindle approvals to its result.

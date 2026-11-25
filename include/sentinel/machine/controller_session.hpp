@@ -127,9 +127,16 @@ struct ToolLengthObservation {
     double reported_offset;
 };
 
-using SessionEvent = std::variant<SessionChange, SessionNotice, CapabilityObservation,
-                                  StatusObservation, LineEvent, Alarm, Startup, ControllerMessage,
-                                  ModesObservation, SettingsObservation, ToolLengthObservation>;
+struct ProbeObservation {
+    std::uint64_t epoch = 0;
+    LineId line{0};
+    ProbeReport result;
+};
+
+using SessionEvent =
+    std::variant<SessionChange, SessionNotice, CapabilityObservation, StatusObservation, LineEvent,
+                 Alarm, Startup, ControllerMessage, ModesObservation, SettingsObservation,
+                 ToolLengthObservation, ProbeObservation>;
 
 struct SessionOptions {
     static constexpr std::chrono::seconds kDefaultReplyTimeout{10};
@@ -163,6 +170,8 @@ class ControllerSession {
     void submit_first_line(LineId line_id, std::string line, ProgramStartProof proof);
     void submit_line(LineId line_id, std::string line);
     void submit_command(LineId line_id, ControllerCommand command);
+    void submit_verified_command(LineId line_id, ControllerCommand command,
+                                 ProgramStartProof idle_proof, std::stop_token cancellation);
     void submit_settings_write(LineId line_id, WriteSetting write, ProgramStartProof idle_proof,
                                std::stop_token cancellation = {});
     void request_status(StatusRequestId request);

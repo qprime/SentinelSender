@@ -69,6 +69,8 @@ enum class Phase : std::uint8_t {
     run_tool_length,
     observation,
     checking_travel,
+    saving_managed_plan,
+    managed_entry,
     cancelling,
     resetting,
     closing_stage
@@ -84,6 +86,48 @@ struct ControllerOperation {
     std::optional<double> jog_target;
     std::string cancellation_id;
     bool jog_reply_settled = false;
+};
+
+enum class ProbePhase : std::uint8_t {
+    awaiting_start,
+    probing,
+    awaiting_trigger,
+    setting_offset,
+    awaiting_offset,
+    leaving_probe_mode,
+    confirming_offset
+};
+
+struct PendingEntryAbort {
+    std::string operation_id;
+    std::uint64_t epoch;
+    Clock::time_point deadline;
+};
+
+struct ProbeOperation {
+    machine::ProbeZ command;
+    double plate_offset_mm;
+    machine::LineId line{0};
+    ProbePhase phase = ProbePhase::awaiting_start;
+    std::optional<core::Coordinates> start{};
+    std::optional<core::Coordinates> old_offset{};
+    std::optional<core::Coordinates> trigger{};
+    std::optional<core::Coordinates> settled{};
+    std::stop_source cancellation{};
+};
+
+enum class ManagedMotionPhase : std::uint8_t { awaiting_idle, awaiting_reply, checking_target };
+
+struct ManagedMotion {
+    bool entering;
+    Clock::time_point deadline;
+    core::Coordinates start_machine;
+    std::size_t step = 0;
+    bool spindle_needs_stop = false;
+    machine::LineId line{0};
+    std::uint64_t proof_after = 0;
+    ManagedMotionPhase phase = ManagedMotionPhase::awaiting_idle;
+    std::stop_source cancellation{};
 };
 
 struct OffsetObservation {
@@ -137,6 +181,7 @@ class MachineService {
                 Json details = nullptr);
     void publish(std::string_view type, const Json& payload);
     void tick();
+    void check_motion_deadlines(Clock::time_point now);
     void on_event(const machine::SessionEvent& event);
     void on_status(const machine::StatusObservation& status);
     void on_link(const machine::SessionChange& change);
@@ -157,14 +202,25 @@ class MachineService {
     void on_settings_line(const machine::LineEvent& line);
     void finish_settings(Outcome outcome, std::string reason = {}, Json details = nullptr);
     void on_line(const machine::LineEvent& line);
+    [[nodiscard]] bool dispatch_manual_readback(const machine::LineEvent& line);
     void on_notice(const machine::SessionNotice& notice);
     void on_alarm(const machine::Alarm& alarm);
     void consider_controller_result(const machine::StatusObservation& status);
-    void complete_controller(Outcome outcome, std::string reason = {});
+    void complete_controller(Outcome outcome, std::string reason = {}, Json details = nullptr);
     void begin_controller(Command command, const std::string& operation_id);
     void cancel_pending_stage();
+    void record_work_zero(machine::Axis axis, const core::Coordinates& offset);
     [[nodiscard]] bool position_reached(const machine::StatusObservation& status) const;
     [[nodiscard]] Json manual(const Request& request, ClientId client);
+    [[nodiscard]] Json probe_z(const Request& request, ClientId client);
+    void observe_probe(const machine::StatusObservation& status);
+    void on_probe_line(const machine::LineEvent& line);
+    void on_probe_report(const machine::ProbeObservation& observation);
+    void submit_probe_command(machine::ControllerCommand command, ProbePhase phase,
+                              const machine::StatusObservation& status);
+    void fail_probe(Outcome outcome, std::string reason);
+    [[nodiscard]] core::PositionFrames observed_frames(
+        const machine::StatusObservation& status) const;
     [[nodiscard]] Json jog(const Request& request, ClientId client);
     [[nodiscard]] Json cancel(const Request& request, ClientId client);
     void cancel_jog(std::string operation_id = {});
@@ -179,10 +235,29 @@ class MachineService {
     void check_run_travel(ControllerOperation& operation, core::PreparedJob& prepared,
                           const core::Envelope& envelope, core::PreflightStart start);
     void on_travel_checked(std::string_view operation_id, core::Program program,
-                           const std::optional<core::Failure>& failure);
+                           core::Result<std::optional<core::ManagedRunEvidence>> result);
+    void publish_managed_plan();
+    void begin_managed_entry(const machine::StatusObservation& status);
+    void begin_managed_finish(const machine::StatusObservation& status);
+    void observe_managed_motion(const machine::StatusObservation& status);
+    void on_managed_line(const machine::LineEvent& line);
+    void complete_managed_position(bool entering, const machine::StatusObservation& status,
+                                   const core::PositionFrames& current);
+    void advance_managed_motion(ManagedMotion& motion, const machine::StatusObservation& status,
+                                const core::PositionFrames& current);
+    void send_managed_step(ManagedMotion& motion, machine::ControllerCommand command,
+                           const machine::StatusObservation& status);
+    void fail_managed_motion(std::string reason);
+    void cancel_managed_motion();
+    void clear_managed_run();
+    void settle_entry_abort(Outcome outcome, std::string reason);
+    [[nodiscard]] core::TravelPrecision travel_precision(
+        const machine::StatusObservation& status) const;
+    [[nodiscard]] Json managed_result() const;
     void start_program(const machine::StatusObservation& status);
     void fail_prepared(std::string reason);
     void on_job_action(machine::JobAction action);
+    void save_job_record(core::JobRecord record);
     void update_job();
     [[nodiscard]] Json stop_or_abort(const Request& request, ClientId client);
     [[nodiscard]] Json job_control(const Request& request, ClientId client);
@@ -234,9 +309,18 @@ class MachineService {
     std::map<std::string, std::string, std::less<>> operation_requests_;
     std::deque<Json> event_log_;
     std::optional<ControllerOperation> controller_operation_;
+    std::optional<ProbeOperation> probe_;
+    std::uint64_t next_generated_line_ = std::uint64_t{1} << 62;
     std::optional<core::PreparedJob> prepared_;
     std::optional<core::PreflightStart> preflight_start_;
     std::stop_source preflight_stop_{std::nostopstate};
+    std::optional<core::ManagedRunOptions> managed_options_;
+    std::optional<core::ManagedRunEvidence> managed_run_;
+    std::optional<ManagedMotion> managed_motion_;
+    std::optional<PendingEntryAbort> pending_entry_abort_;
+    std::optional<core::Coordinates> managed_entry_position_;
+    std::optional<core::PositionFrames> managed_final_position_;
+    bool managed_finish_cancelled_ = false;
     std::optional<machine::ProgramStartProof> first_program_write_;
     std::optional<OffsetObservation> recovery_offset_;
     std::optional<machine::Job> job_;
@@ -267,6 +351,7 @@ class MachineService {
     std::uint64_t setup_revision_ = 0;
     std::uint64_t latest_home_ = 0;
     std::uint8_t zero_axes_ = 0;
+    core::Coordinates verified_work_offset_{};
     std::string stage_failure_;
     std::size_t total_lines_ = 0;
     std::uint64_t staging_epoch_ = 0;

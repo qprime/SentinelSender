@@ -19,3 +19,9 @@ Preserve the controller's reported precision through normalization. Apply the co
 
 ## CO-6: PROGRAM_TRAVEL
 Check the normal run's staged blocks in machine coordinates against the installed profile's verified signed XYZ bounds. Use current homed position, parser modes, and the effective work offset as one starting context. Check both endpoints of straight moves and the extrema along the directed sweep of supported arcs. Allow for reported precision, GRBL arithmetic, and step resolution when checking calculated positions. An unevaluated motion or coordinate effect prevents streaming. Firmware travel settings describe a separate limit. A change to configured travel invalidates the previous home and work reference.
+
+## CO-7: PROBE_ZERO_READBACK
+Pair a fresh successful trigger with the probe line and session. Establish the effective work Z offset from the machine trigger coordinate and plate height. Verify the settled machine position and resulting offset before marking work Z verified. Preserve the work X and Y reference.
+
+## CO-8: MANAGED_CLEARANCE
+Check the installed envelope for the staged program, entry, and return before managed motion. Check the effects of GRBL step rounding on generated targets and the probe stroke. Start from the verified work offset and confirm that offset and each generated machine target before proceeding. Traverse at or above the selected clearance and preserve an already higher position. For marker entry, confirm work Z zero at the declared XY before streaming.

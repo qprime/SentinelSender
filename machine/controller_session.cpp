@@ -20,6 +20,7 @@ using ErrorCode = boost::system::error_code;
 
 constexpr std::size_t kMaximumWindow = 65535;
 constexpr std::size_t kControlQueueLimit = 8;
+constexpr auto kProbeReplyTimeout = std::chrono::milliseconds{40000};
 constexpr auto kHomeReplyTimeout = std::chrono::milliseconds{90000};
 constexpr std::string_view kStepsSettingPrefix{"$100="};
 // The standard GRBL 1.1 IDs establish a minimum for a full report.
@@ -260,7 +261,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     void submit_command(LineId line_id, ControllerCommand command,
                         std::optional<ProgramStartProof> proof = std::nullopt,
                         std::stop_token cancellation = {}) {
-        if (std::holds_alternative<WriteSetting>(command) != proof.has_value()) {
+        if (requires_idle_proof(command) != proof.has_value()) {
             publish_line(line_id, LineResult::invalid);
             return;
         }
@@ -275,6 +276,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             bytes && bytes->size() <= options_.max_line_bytes) {
             modes_.reset();
             tool_length_.reset();
+            probe_report_.reset();
+            seen_probe_report_ = false;
             settings_ = {};
             settings_.epoch = epoch_;
             settings_.line = line_id;
@@ -579,9 +582,12 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             reject_stale_command(next);
             return;
         }
-        const auto timeout = command && std::holds_alternative<Home>(*command)
-                                 ? kHomeReplyTimeout
-                                 : options_.reply_timeout;
+        auto timeout = options_.reply_timeout;
+        if (command && std::holds_alternative<Home>(*command)) {
+            timeout = kHomeReplyTimeout;
+        } else if (command && std::holds_alternative<ProbeZ>(*command)) {
+            timeout = kProbeReplyTimeout;
+        }
         const auto deadline = Clock::now() + timeout;
         next->deadline = deadline;
         if (next == pending_.begin()) {
@@ -701,6 +707,8 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
                 settings_.report.reset();
             }
             events_(std::move(settings_));
+        } else if (std::holds_alternative<ProbeZ>(command) && probe_report_) {
+            events_(ProbeObservation{epoch_, line_id, *probe_report_});
         } else if (std::holds_alternative<ReadToolLength>(command) && tool_length_) {
             events_(ToolLengthObservation{epoch_, line_id, *tool_length_});
         } else if (std::holds_alternative<Home>(command) ||
@@ -792,6 +800,9 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             update_capabilities(capabilities_, info);
         } else if (awaiting_command<ReadModes>() && info.key == "GC") {
             modes_ = parse_modes({.words = info.value, .firmware = capabilities_.version});
+        } else if (awaiting_command<ProbeZ>() && info.key == "PRB") {
+            probe_report_ = seen_probe_report_ ? std::nullopt : parse_probe_report(info.value);
+            seen_probe_report_ = true;
         } else if (awaiting_command<ReadToolLength>() && info.key == "TLO") {
             tool_length_ = read_decimal(info.value);
         }
@@ -906,6 +917,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     std::optional<StatusRequestId> status_request_;
     std::optional<core::ModalState> modes_;
     std::optional<double> tool_length_;
+    std::optional<ProbeReport> probe_report_;
     SettingsObservation settings_;
     std::size_t reserved_ = 0;
     std::uint64_t epoch_ = 0;
@@ -917,6 +929,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     bool opened_ = false;
     bool writing_ = false;
     bool paused_ = false;
+    bool seen_probe_report_ = false;
     bool program_retired_ = false;
     bool guarded_program_ = false;
     bool identifying_ = false;
@@ -965,6 +978,15 @@ void ControllerSession::submit_line(LineId line_id, std::string line) {
 
 void ControllerSession::submit_command(LineId line_id, ControllerCommand command) {
     state_->post([line_id, command](State& state) { state.submit_command(line_id, command); });
+}
+
+void ControllerSession::submit_verified_command(LineId line_id, ControllerCommand command,
+                                                ProgramStartProof idle_proof,
+                                                std::stop_token cancellation) {
+    state_->post(
+        [line_id, command, idle_proof, cancellation = std::move(cancellation)](State& state) {
+            state.submit_command(line_id, command, idle_proof, cancellation);
+        });
 }
 
 void ControllerSession::submit_settings_write(LineId line_id, WriteSetting write,

@@ -21,6 +21,28 @@ The `[job]` table requires both paths. Relative paths resolve from the settings 
 
 A machine profile requires a `[machine]` table with `id`, `name`, and `controller` (`grbl` or `grblhal`). The service needs an absolute serial `port`. `baud` defaults to 115200. Adjust the lab profile path for the actual device. The `[envelope]` gives signed machine-coordinate minima and maxima for XYZ in millimeters. Normal `run` and generated jog and recovery moves require a verified envelope. Both checked-in profiles are references. Set `[envelope].verified = true` only after checking the installed machine's homing and bounds. See the [recovery profile settings](recovery.md#machine-profile) and the [optional NUT settings](power.md#configuration).
 
+The optional `[managed_run]` table in the machine profile configures
+`retract_z_mm` (default 10), `traverse_feed_mm_per_min` (default 300), and
+`approach_feed_mm_per_min` (default 60). The retract is positive work Z and
+can be overridden by the run request. The traverse feed applies to the raise
+and XY moves. The approach feed applies to lowering the marker to work zero.
+Raise and return stay at the greater of the current height and the selected
+retract where the envelope permits it.
+
+## Managed run evidence
+
+Before generated entry movement, `job.json` records the selected
+`managed_run` kind, work entry XYZ, retract height, verified work offset,
+predicted program end in machine coordinates, and planned `entry_moves` and
+`finish_moves`. Each move records its kind, target machine coordinates, and
+feed. Numbered records for the run also include the plan and the
+`confirmed_machine` coordinate for each observed move, including a no-op
+already at the planned position. A null confirmation means no matching
+observation was recorded. An abrupt loss before the next numbered record
+can leave only the original plan. Terminal `position` for a completed managed
+run holds the parked machine and work coordinates. Generated moves are
+outside the source program's progress counts and checkpoint eligibility.
+
 ## Progress and recovery
 
 - **Transmitted** counts complete writes of program lines to the controller.

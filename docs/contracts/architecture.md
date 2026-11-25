@@ -18,10 +18,10 @@ flowchart LR
 | Behavior | Start here |
 | --- | --- |
 | CLI arguments, display, request fields or event format | [Clients and command interface](#clients-and-command-interface) |
-| Homing, jogging, work zero, controller settings or motion admission | [Machine service](#machine-service) |
+| Homing, jogging, work zero, Z probe, controller settings or motion admission | [Machine service](#machine-service) |
 | TOML settings, machine profiles or travel bounds | [Machine configuration](#machine-configuration) |
 | G-code parsing, line mapping or replay feed | [Program and replay](#program-and-replay) |
-| Streaming, hold, resume, completion or checkpoint timing | [Job execution](#job-execution) |
+| Streaming, managed entry and finish, hold, resume, completion or checkpoint timing | [Job execution](#job-execution) |
 | Reply pairing, receive window, realtime controls or reconnect | [Controller connection](#controller-connection) |
 | Staged files, checkpoint format or journal write failures | [Staging and journal](#staging-and-journal) |
 | Recovery approvals, clearance, spindle or rewind | [Checkpoint recovery](#checkpoint-recovery) |
@@ -33,7 +33,7 @@ The CLI builds requests and renders JSON, text or progress. The service validate
 
 ## Machine service
 
-`serve` wires together configuration, the Unix socket, the controller transport and `MachineService`. The service serializes machine decisions, checks readiness, and routes requests to manual commands, job execution or recovery. Start at `MachineService::perform` for command admission, `on_event` for controller observations, and `manual` or `jog` for generated motion and its confirmation. [Service startup](../../service/serve.cpp) · [Dispatch and status](../../service/machine_service.cpp) · [Manual commands](../../service/manual_commands.cpp) · [Settings writes](../../service/settings_write.cpp)
+`serve` wires together configuration, the Unix socket, the controller transport and `MachineService`. The service serializes machine decisions, checks readiness, and routes requests to manual commands, job execution or recovery. Start at `MachineService::perform` for command admission, `on_event` for controller observations, and `manual` or `jog` for generated motion and its confirmation. [Service startup](../../service/serve.cpp) · [Dispatch and status](../../service/machine_service.cpp) · [Manual commands](../../service/manual_commands.cpp) · [Z probe](../../service/probe.cpp) · [Settings writes](../../service/settings_write.cpp)
 
 ## Machine configuration
 
@@ -46,6 +46,13 @@ The CLI builds requests and renders JSON, text or progress. The service validate
 ## Job execution
 
 `MachineService::run` stages the program, gathers starting evidence, and checks travel on a worker. `start_program` hands the checked program to `Job` after confirming the evidence again. The controller session checks that confirmation at the first write. The job engine decides which lines to offer, tracks transmitted, accepted and confirmed-completed progress, and emits actions for the service to carry out. Start at `Job::advance` for streaming and checkpoint timing, `Job::on_status` for hold and completion evidence, and `MachineService::on_job_action` for the handoff to the session or journal. [Job engine](../../machine/job.cpp) · [Service job commands](../../service/job_commands.cpp) · [Job state invariants](../invariants/state_machine.md)
+
+For a managed run, [managed motion](../../service/managed_run.cpp) uses the
+[shared clearance planner](../../core/recovery.cpp) and checks both entry and
+return before movement. It records the plan and verifies the positioned
+start before the normal streaming handoff. After the program drains, the job
+waits for the service to confirm the managed finish before it publishes a
+terminal record.
 
 ### A run from request to completion
 
@@ -65,6 +72,12 @@ sequenceDiagram
     Service->>Travel: Check staged blocks against the installed envelope
     Travel-->>Service: Travel result
     Service->>Session: Confirm starting evidence again
+    opt Managed run
+        Service->>Journal: Publish entry and finish plan
+        Service->>Session: Position and verify managed entry
+        Service->>Travel: Check travel from the confirmed entry
+        Service->>Session: Reconfirm starting evidence
+    end
     Service->>Job: Start program
     loop Stream one acknowledged block at a time
         Job-->>Service: Offer program lines
@@ -76,6 +89,11 @@ sequenceDiagram
     Service->>Session: Request status
     Session-->>Service: Fresh correlated Idle in the current epoch
     Service->>Job: Deliver Idle evidence
+    opt Managed run
+        Job-->>Service: Program drained
+        Service->>Session: Retract and verify raised return to work X0 Y0
+        Service-->>Job: Confirm managed finish
+    end
     Job-->>Service: Emit terminal record
     Service->>Journal: Publish terminal record
     Journal-->>Service: Publication succeeds

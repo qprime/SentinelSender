@@ -17,8 +17,17 @@ struct ClearancePath {
     Coordinates target;
 };
 
+struct ClearanceSettings {
+    double height_mm;
+    double tolerance_mm;
+};
+
 [[nodiscard]] bool inside_envelope(const Coordinates& point, const Envelope& bounds);
 [[nodiscard]] double distance_mm(const Coordinates& left, const Coordinates& right);
+[[nodiscard]] Result<ClearancePath> plan_clearance(const Envelope& bounds,
+                                                   const PositionFrames& current,
+                                                   const Coordinates& target_work,
+                                                   ClearanceSettings settings);
 [[nodiscard]] Result<ClearancePath> plan_clearance(const Envelope& bounds,
                                                    const PositionFrames& current,
                                                    const Coordinates& checkpoint_work,

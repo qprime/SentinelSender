@@ -22,3 +22,6 @@ Use the selected dialect's supported line encoding and terminator. Account for e
 
 ## SE-7: CONNECTION_INIT
 Establish the current controller epoch, discover the dialect and capabilities, and obtain fresh state before accepting motion. A startup banner alone cannot prove readiness or position. A reset or disconnect invalidates the old epoch.
+
+## SE-8: FRESH_PROBE_RESULT
+Associate a single valid probe report with the in-flight probe line and its successful acknowledgment in the current epoch. Reports outside that line or following an unresolved write cannot authorize coordinate changes.

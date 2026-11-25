@@ -42,7 +42,9 @@ acceptance depends on configuration, live state, and required readback. The curr
 | `jog x DISTANCE --feed FEED` | Accepts x, y, or z in millimeters, and mm/min. Requires a homed machine with fresh position and verified signed bounds. One relative jog at a time. Default feed 300 mm/min, capped at 600 mm/min and 30 seconds of nominal travel. GRBL jogs preserve the job's modal state. |
 | `jog-cancel` | Cancels an active jog and checks a fresh Idle. A disconnect of the originating client requests the same cancellation. |
 | `zero [x\|y\|z\|all]` | Sets work zero in the active work coordinate system from Idle. Confirms selected work values by readback. |
+| `probe-z TRAVEL --feed FEED --plate-offset OFFSET` | Probes downward at the current XY and confirms the resulting work Z zero. The CLI defaults the plate offset to 0 mm. |
 | `run FILE` | Uses a path on the Pi. The service stages the source and checks the whole program against the installed machine's verified travel envelope before sending any program block. The explicit command authorizes the run. |
+| `run FILE --managed marker\|carve --entry-x X --entry-y Y [--retract-z Z]` | Adds verified entry and finish moves. The entry and retract values are in the active work frame. |
 | `hold`, `resume` | Communicate with the active job. Hold succeeds on confirmed Hold:0. Resume requires the held run and current controller session. |
 | `stop`, `abort` | Stop asks for a controlled hold and reports uncertainty when the queue could still move. Abort resets GRBL and waits for its restart banner. During a known active home in the current live controller session, explicit abort remains available when status has gone stale. |
 | `checkpoints RUN_ID` | Returns eligible checkpoints newest-first from the durable journal. Use `--before-sequence` for the next page. |
@@ -215,6 +217,57 @@ Events include `schema_version`, a sequence local to the service instance,
 `type`, and a stable `payload`. Clients poll `events` and keep the last cursor. Payloads carry run and operation identity where applicable. On `gap: true` or a changed service ID, consume the
 returned snapshot and continue from `next_after`.
 
+## Work zero and managed runs
+
+Use `home` to establish the machine reference when needed. Set work X and Y with
+`zero x` and `zero y` at the operator's selected reference or at the known
+fixture datum. For manual touch-off, position the tool at the work Z datum and
+use `zero z`. Use `zero all` when the tool is at the three-axis datum. Sender
+verifies the selected work values and records the axis offsets in the current
+session.
+
+For automatic Z touch-off, position the tool above the plate or sensor at the
+chosen XY. Submit `probe-z` with positive downward `travel_mm`, positive
+`feed_mm_per_min`, and nonnegative `plate_offset_mm`. The offset is the height
+of the trigger above the desired work Z zero. The stroke takes at most 30
+seconds at the requested feed, which is capped at 120 mm/min. Sender requires a
+homed Idle GRBL 1.1 controller and a verified envelope. It checks the input and
+bounded stroke, confirms a new trigger and settled position, and verifies
+the effective offset by readback. Completion details contain `epoch`,
+`trigger_machine`, `plate_offset_mm`, `work_position`, and `work_offset`.
+The tool stays at the settled probe position. Remove the plate or sensor
+before authorizing further motion. See the [controller contract](controller.md#z-probe).
+
+A managed run requires a verified G54 XYZ work reference, the spindle off,
+and a verified machine envelope. The request selects `managed: "marker"` or
+`managed: "carve"` and supplies `entry_x_mm` and `entry_y_mm`. It may also
+provide a positive `retract_z_mm` override. Select the entry point and a retract
+height that clears the stock, clamps, plate, and other fixtures for both
+traverses. Sender checks the staged program and the entire generated entry and
+return paths before any generated movement, then confirms each move with a
+fresh Idle position. It checks program travel again from the observed entry
+before streaming.
+
+Sender raises to at least retract Z and traverses to the declared work XY.
+For a marker it lowers at the configured approach feed to work Z zero. A
+marker program must establish its first XY stroke at that entry and work Z
+zero. Its setup can include a Z-only block or a rapid to the declared XY,
+and the marker program may not start the spindle. A carve begins at clearance
+and the staged program supplies its approach, plunge, and exit. At confirmed
+program completion Sender turns off the spindle, raises to at least retract
+Z, and returns to work X0 Y0 at that height. Completion details include
+`managed`, `retract_z_mm`, `entry_work`, `entry_machine`, `final_machine`, and
+`final_work`. Completion requires final position readback and durable
+publication. A plain `run FILE` uses the staged program alone.
+
+An interrupted program never starts normal finish moves. While streaming,
+hold, resume, stop, and abort use the standard controls. Hold or stop during entry
+cancels the generated jog and gates the program. Abort during entry resets GRBL
+and waits for the restart banner. During finish, hold or stop cancels the generated jog and
+prevents further finish moves. If a hold is confirmed during finish, abort
+or stop is required before a new run. Checkpoint replay keeps its existing
+workflow.
+
 ## Execution evidence
 
 `run` is operator intent. Sender checks controller readiness and reports
@@ -224,8 +277,8 @@ from controller state. The [completion invariant](../invariants/state_machine.md
 defines the required controller and journal evidence.
 
 To qualify for a checkpoint, establish the machine reference with `home`
-and verify the active work zero with `zero all` or with `zero x`, `zero y`, and
-`zero z` before running. The checkpoint also requires supported modal state
+and verify the active XYZ work zero through manual zero commands or verified Z
+probing with manual X and Y zero. The checkpoint also requires supported modal state
 and fresh coordinate evidence.
 
 A service restart, controller reset, or a fault that invalidates position

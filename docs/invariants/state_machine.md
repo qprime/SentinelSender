@@ -19,3 +19,6 @@ In RECOVERING state, the spindle must not start without explicit operator confir
 
 ## SM-6: START_AND_COMPLETE_REQUIRE_EVIDENCE
 A new run requires an explicit operator request, verified readiness, and a successful travel check of all staged blocks. The first write requires the confirmed Idle observation in the same controller session. A change to the starting position, offset, or parser modes before dispatch invalidates the check. During normal runs the session waits for a block's acknowledgment before sending the next block. Completion requires the full accepted program prefix, an Idle report correlated to a request sent after the final acknowledgment in the same controller epoch, and a durable terminal record.
+
+## SM-7: MANAGED_COMPLETION
+Admit the managed finish only after the same confirmed program boundary required by SM-6. An interrupted run cannot start its finish. A control request or fault during generated motion inhibits subsequent moves. Report managed completion after confirming raised work X0 Y0 and durably recording the terminal result. Count only staged source lines in streamed progress and recovery boundaries.

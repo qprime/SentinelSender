@@ -58,6 +58,10 @@ void MachineService::interrupt_for_power() {
         return;
     }
     if (job_) {
+        if (managed_motion_) {
+            cancel_managed_motion();
+            session_.send_realtime(machine::RealtimeCommand::jog_cancel);
+        }
         needs_reset_ = true;
         job_->interrupt_power(Clock::now());
         return;
@@ -66,7 +70,9 @@ void MachineService::interrupt_for_power() {
         return;
     }
     const auto command = controller_operation_->command;
-    if (command == Command::run) {
+    if (command == Command::probe_z) {
+        fail_probe(Outcome::interrupted, "UPS power interruption cancelled Z probe");
+    } else if (command == Command::run) {
         power_run_ = controller_operation_->operation_id;
         fail_prepared("UPS power interruption prevented job transmission");
     } else if (command == Command::jog) {

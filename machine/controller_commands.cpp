@@ -65,20 +65,39 @@ std::optional<std::string> encode_context(const RecoveryContext& context) {
     return "M5G21G90G17G91.1G94G" + std::to_string(context.work_system);
 }
 
-std::optional<std::string> encode_move(const RecoveryMove& move) {
+std::optional<std::string> encode_move(const RecoveryMove& move, std::string_view prefix) {
     const auto& target = move.target;
     if (!std::isfinite(target.x_mm) || !std::isfinite(target.y_mm) || !std::isfinite(target.z_mm) ||
         !std::isfinite(move.feed_mm_per_min) || move.feed_mm_per_min <= 0) {
         return std::nullopt;
     }
     auto line = gcode_numbers();
-    line << "G53G1";
+    line << prefix;
     if (move.axes == RecoveryAxes::xy) {
         line << 'X' << target.x_mm << 'Y' << target.y_mm;
     } else {
         line << 'Z' << target.z_mm;
     }
     line << 'F' << move.feed_mm_per_min;
+    return line.str();
+}
+
+std::optional<std::string> encode_probe(const ProbeZ& probe) {
+    if (!std::isfinite(probe.travel_mm) || !std::isfinite(probe.feed_mm_per_min) ||
+        probe.travel_mm <= 0 || probe.feed_mm_per_min <= 0) {
+        return std::nullopt;
+    }
+    auto line = gcode_numbers();
+    line << "M5G21G91G94G38.2Z-" << probe.travel_mm << 'F' << probe.feed_mm_per_min;
+    return line.str();
+}
+
+std::optional<std::string> encode_probe_offset(const SetProbeOffset& offset) {
+    if (!std::isfinite(offset.settled_work_z_mm)) {
+        return std::nullopt;
+    }
+    auto line = gcode_numbers();
+    line << "G21G90G10L20P0Z" << offset.settled_work_z_mm;
     return line.str();
 }
 
@@ -139,6 +158,14 @@ std::optional<std::string> encode_command(const ControllerCommand& command) {
                 return encode_jog(item);
             } else if constexpr (std::is_same_v<Command, WorkZero>) {
                 return encode_zero(item.axis);
+            } else if constexpr (std::is_same_v<Command, ProbeZ>) {
+                return encode_probe(item);
+            } else if constexpr (std::is_same_v<Command, SetProbeOffset>) {
+                return encode_probe_offset(item);
+            } else if constexpr (std::is_same_v<Command, LeaveProbeMode>) {
+                return "G21G90G94G0";
+            } else if constexpr (std::is_same_v<Command, SpindleOff>) {
+                return "M5";
             } else if constexpr (std::is_same_v<Command, ReadModes>) {
                 return "$G";
             } else if constexpr (std::is_same_v<Command, ReadToolLength>) {
@@ -150,7 +177,9 @@ std::optional<std::string> encode_command(const ControllerCommand& command) {
             } else if constexpr (std::is_same_v<Command, RecoveryContext>) {
                 return encode_context(item);
             } else if constexpr (std::is_same_v<Command, RecoveryMove>) {
-                return encode_move(item);
+                return encode_move(item, "G53G1");
+            } else if constexpr (std::is_same_v<Command, ClearanceJog>) {
+                return encode_move(item.move, "$J=G21G90G53");
             } else if constexpr (std::is_same_v<Command, RecoverySpindle>) {
                 return encode_spindle(item);
             } else {
@@ -158,6 +187,15 @@ std::optional<std::string> encode_command(const ControllerCommand& command) {
             }
         },
         command);
+}
+
+bool requires_idle_proof(const ControllerCommand& command) {
+    return std::holds_alternative<WriteSetting>(command) ||
+           std::holds_alternative<ProbeZ>(command) ||
+           std::holds_alternative<SetProbeOffset>(command) ||
+           std::holds_alternative<LeaveProbeMode>(command) ||
+           std::holds_alternative<SpindleOff>(command) ||
+           std::holds_alternative<ClearanceJog>(command);
 }
 
 bool controller_allows(const ControllerCommand& command, ControllerState state) {

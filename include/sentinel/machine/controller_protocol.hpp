@@ -46,6 +46,12 @@ struct StatusReport {
     std::optional<ReportedPosition> work_offset;
     std::optional<BufferReport> free_buffer;
     std::string raw;
+    bool probe_triggered = false;
+};
+
+struct ProbeReport {
+    ReportedPosition machine;
+    bool triggered = false;
 };
 
 struct Acknowledgment {
@@ -89,6 +95,7 @@ class ControllerFramer {
     bool discarding_ = false;
 };
 
+[[nodiscard]] std::optional<ProbeReport> parse_probe_report(std::string_view text);
 [[nodiscard]] ControllerReply parse_controller_reply(std::string_view text);
 void update_capabilities(ControllerCapabilities& capabilities, const BuildInfo& info);
 

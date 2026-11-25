@@ -67,6 +67,7 @@ class Journal {
     [[nodiscard]] core::Result<RecoveryCandidate> assess(std::string_view run_id,
                                                          const RecoverySelection& selection) const;
     [[nodiscard]] WriteResult approve_spindle(std::string_view operation_id);
+    [[nodiscard]] WriteResult record_managed_plan(const core::ManagedRunEvidence& plan);
     [[nodiscard]] WriteResult append(const core::JobRecord& record);
     [[nodiscard]] WriteResult append_power(const core::PowerRecord& record) const;
     [[nodiscard]] core::Result<std::optional<core::PreviousOutage>> previous_outage(
@@ -134,6 +135,7 @@ class JournalWorker {
     [[nodiscard]] bool try_assess(std::string run_id, RecoverySelection selection,
                                   RecoveryHandler handler);
     [[nodiscard]] bool try_approve_spindle(std::string operation_id, WriteHandler handler);
+    [[nodiscard]] bool try_record_managed_plan(core::ManagedRunEvidence plan, WriteHandler handler);
     [[nodiscard]] bool try_append(core::JobRecord record, WriteHandler handler);
     [[nodiscard]] bool try_append_power(core::PowerRecord record, WriteHandler handler);
     [[nodiscard]] bool try_previous_outage(std::string machine_id, OutageHandler handler);

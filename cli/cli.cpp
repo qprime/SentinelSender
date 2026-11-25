@@ -27,6 +27,11 @@ struct Arguments {
     std::string axis;
     std::string target;
     std::optional<double> feed;
+    std::string managed;
+    std::optional<double> entry_x_mm;
+    std::optional<double> entry_y_mm;
+    std::optional<double> retract_z_mm;
+    double plate_offset_mm = 0;
     double distance_mm = 0;
     std::optional<std::uint64_t> cursor;
     unsigned setting_id = 0;
@@ -59,8 +64,19 @@ void add_arguments(CLI::App& sub, Command command, Arguments& args) {
         case Command::zero:
             sub.add_option("axis", args.axis, "x, y, z, or all");
             break;
+        case Command::probe_z:
+            sub.add_option("travel_mm", args.distance_mm, "Maximum downward travel in mm")
+                ->required();
+            sub.add_option("--feed", args.feed, "Probe feed in mm/min")->required();
+            sub.add_option("--plate-offset", args.plate_offset_mm,
+                           "Height of trigger above work zero in mm");
+            break;
         case Command::run:
             sub.add_option("file", args.target, "Local G-code file")->required();
+            sub.add_option("--managed", args.managed, "Select marker or carve");
+            sub.add_option("--entry-x", args.entry_x_mm, "Entry work X in mm");
+            sub.add_option("--entry-y", args.entry_y_mm, "Entry work Y in mm");
+            sub.add_option("--retract-z", args.retract_z_mm, "Override the work Z clearance in mm");
             break;
         case Command::operation:
             sub.add_option("operation_id", args.target)->required();
@@ -112,9 +128,25 @@ Json request_arguments(Command command, const Arguments& arguments) {
             result["setting_id"] = arguments.setting_id;
             result["value"] = arguments.setting_value;
             break;
+        case Command::probe_z:
+            result["travel_mm"] = arguments.distance_mm;
+            result["plate_offset_mm"] = arguments.plate_offset_mm;
+            break;
         case Command::run:
             result["file"] =
                 std::filesystem::absolute(arguments.target).lexically_normal().string();
+            if (!arguments.managed.empty()) {
+                result["managed"] = arguments.managed;
+            }
+            if (arguments.entry_x_mm) {
+                result["entry_x_mm"] = *arguments.entry_x_mm;
+            }
+            if (arguments.entry_y_mm) {
+                result["entry_y_mm"] = *arguments.entry_y_mm;
+            }
+            if (arguments.retract_z_mm) {
+                result["retract_z_mm"] = *arguments.retract_z_mm;
+            }
             break;
         case Command::operation:
             result["operation_id"] = arguments.target;

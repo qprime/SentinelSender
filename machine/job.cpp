@@ -46,6 +46,7 @@ bool Job::start(const JobStart& evidence, Clock::time_point now) {
                               program_.lines.at(queued_ - 1).source_line};
     }
     setup_verified_ = evidence.setup_verified;
+    managed_finish_ = evidence.managed_finish;
     epoch_ = evidence.idle.epoch;
     last_sequence_ = evidence.idle.sequence;
     next_request_ = evidence.first_request.value;
@@ -290,7 +291,12 @@ void Job::record_boundary(const StatusObservation& event) {
         program_.lines.at(snapshot_.progress.completed - 1).source_line;
     const auto recoverable = position_.verified && core::is_recovery_modal(modes_);
     if (snapshot_.progress.completed == program_.lines.size()) {
-        finish(JobState::completed, {});
+        if (managed_finish_) {
+            snapshot_.state = JobState::finishing;
+            actions_(ProgramDrained{event});
+        } else {
+            finish(JobState::completed, {});
+        }
         return;
     }
     auto checkpoint = record(JobState::draining, false, recoverable);
@@ -348,9 +354,24 @@ void Job::on_notice(const SessionNotice& event) {
     }
 }
 
+void Job::complete_managed_finish(core::PositionFrames position) {
+    if (snapshot_.state == JobState::finishing) {
+        position_ = position;
+        modes_.spindle = core::Spindle::off;
+        finish(JobState::completed, {});
+    }
+}
+
+void Job::fail_managed_finish(std::string reason) {
+    if (snapshot_.state == JobState::finishing) {
+        interrupt(JobState::uncertain, std::move(reason), true);
+    }
+}
+
 void Job::hold(Clock::time_point now) {
     if (started_ &&
-        (snapshot_.state == JobState::running || snapshot_.state == JobState::draining)) {
+        (snapshot_.state == JobState::running || snapshot_.state == JobState::draining ||
+         snapshot_.state == JobState::finishing)) {
         snapshot_.state = JobState::hold_requested;
         operation_due_ = now + kControlDeadline;
         actions_(RealtimeCommand::hold);
@@ -481,6 +502,7 @@ bool Job::active() const {
         case JobState::resuming:
         case JobState::stopping:
         case JobState::power_interrupting:
+        case JobState::finishing:
             return true;
         default:
             return false;

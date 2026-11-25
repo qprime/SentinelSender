@@ -25,3 +25,6 @@ Publish complete versioned job metadata and compatible numbered checkpoints for 
 
 ## JN-8: FILE_HASH_IDENTITY
 Record the SHA-256 of the staged G-code bytes at run start and verify the bytes chosen for recovery before controller action. A mismatch blocks recovery for that run.
+
+## JN-9: MANAGED_MOVE_EVIDENCE
+Publish the selected settings and planned generated paths before managed entry. Attach confirmed target observations to the run's numbered records. Keep generated movement out of the staged program and its checkpoint sequence.

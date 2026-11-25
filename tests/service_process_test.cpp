@@ -144,6 +144,16 @@ class TestController {
         bool grblhal = false;
         bool homing_enabled = true;
         bool gd32 = false;
+        bool managed_motion = false;
+    };
+
+    enum class ProbeReply : std::uint8_t {
+        success,
+        already_triggered,
+        missed,
+        lost_position,
+        bad_offset,
+        stale
     };
 
     enum class SettingsReply : std::uint8_t { complete, incomplete, malformed, restart, silent };
@@ -212,6 +222,8 @@ class TestController {
     void reject_next_program_block() { reject_program_block_ = true; }
     void change_offset_during_confirmation() { change_offset_on_modes_ = true; }
     void report_intermittent_offset() { intermittent_offset_ = true; }
+    void defer_managed_jog() { defer_managed_jog_ = true; }
+    void probe_reply(ProbeReply reply) { probe_reply_ = reply; }
     void settings_reply(SettingsReply reply) { settings_reply_ = reply; }
     void settings_write_reply(SettingsWriteReply reply) { settings_write_reply_ = reply; }
     void set_x_travel(unsigned millimeters) { x_travel_mm_ = millimeters; }
@@ -297,6 +309,12 @@ class TestController {
                         std::to_string(offset_z_.load() / scale);
             }
         }
+        if (probe_reply_ == ProbeReply::stale && !std::exchange(stale_probe_sent_, true)) {
+            reply("[PRB:4.000,6.000,-16.000:1]\r\n");
+        }
+        if (probe_reply_ == ProbeReply::already_triggered) {
+            line += "|Pn:P";
+        }
         reply(line + ">\r\n");
     }
 
@@ -375,6 +393,74 @@ class TestController {
         return true;
     }
 
+    bool managed_command() {
+        if (!config_.managed_motion) {
+            return false;
+        }
+        if (line_.starts_with("$J=G21G90G53")) {
+            if (defer_managed_jog_.exchange(false)) {
+                state_ = State::jog;
+                reply("ok\r\n");
+                return true;
+            }
+            x_ = coordinate(machine::Axis::x, x_);
+            y_ = coordinate(machine::Axis::y, y_);
+            z_ = coordinate(machine::Axis::z, z_);
+        } else if (line_.starts_with("G10L20P0")) {
+            if (line_.find('X') != std::string::npos) {
+                offset_x_ = static_cast<int>(x_);
+            }
+            if (line_.find('Y') != std::string::npos) {
+                offset_y_ = static_cast<int>(y_);
+            }
+            if (line_.find('Z') != std::string::npos) {
+                offset_z_ = z_;
+            }
+        } else if (line_.starts_with("M5G21G91G94G38.2")) {
+            simulate_probe();
+            return true;
+        } else if (line_.starts_with("G21G90G10L20P0Z")) {
+            if (probe_reply_ != ProbeReply::bad_offset) {
+                offset_z_ = z_ - coordinate(machine::Axis::z, 0);
+            }
+        } else if (line_ == "G21G90G94G0" || line_ == "M5") {
+            reply("ok\r\n");
+            return true;
+        } else if (accept_program_ && !line_.starts_with('$')) {
+            x_ = coordinate(machine::Axis::x, x_ - offset_x_) + offset_x_;
+            y_ = coordinate(machine::Axis::y, y_ - offset_y_) + offset_y_;
+            z_ = coordinate(machine::Axis::z, z_ - offset_z_) + offset_z_;
+            ++program_lines_;
+            state_ = State::run;
+        } else {
+            return false;
+        }
+        reply("ok\r\n");
+        return true;
+    }
+
+    void simulate_probe() {
+        constexpr double kSettlingMm = 0.1;
+        const auto mode = probe_reply_.load();
+        if (mode == ProbeReply::missed) {
+            force_alarm_ = true;
+            reply("[PRB:4.000,6.000,-19.000:0]\r\nALARM:5\r\n");
+            return;
+        }
+        if (mode == ProbeReply::stale) {
+            reply("ok\r\n");
+            return;
+        }
+        --z_;
+        reply("[PRB:" + std::to_string(x_) + ',' + std::to_string(y_) + ',' + std::to_string(z_) +
+              ":1]\r\n");
+        z_ -= kSettlingMm;
+        if (mode == ProbeReply::lost_position) {
+            report_position_ = false;
+        }
+        reply("ok\r\n");
+    }
+
     void execute_line() {
         {
             const std::scoped_lock lock{trace_mutex_};
@@ -387,37 +473,13 @@ class TestController {
             reply("error:20\r\n");
             return;
         }
-        if (line_ == "$I") {
-            if (config_.grblhal) {
-                reply("[FIRMWARE:grblHAL]\r\n");
-            }
-            reply(config_.gd32 ? "[VER:GD32 V2.1.20220827:]\r\n" : "[VER:1.1h.20190825:]\r\n");
-            reply("[OPT:V,15,128]\r\n");
-        } else if (line_ == "$$") {
-            read_settings();
+        if (managed_command()) {
             return;
-        } else if (write_setting()) {
+        }
+        if (execute_system_line()) {
             return;
-        } else if (line_ == "$G") {
-            ++mode_reads_;
-            omit_next_offset_ = intermittent_offset_;
-            if (mode_reads_ == 2 && change_offset_on_modes_) {
-                ++offset_x_;
-            }
-            reply("[GC:G0 G54 G17 G20 G91 G94 M5 M9 T0 F10 S0]\r\n");
-        } else if (line_ == "$#") {
-            reply("[TLO:0.000]\r\n");
-        } else if (line_ == "$H") {
-            ++homes_;
-            if (silence_home_.exchange(false)) {
-                home_reply_pending_ = true;
-                return;
-            }
-            state_ = State::idle;
-        } else if (line_ == "$X") {
-            force_alarm_ = false;
-            state_ = State::idle;
-        } else if (line_.starts_with("$J=G91G21X")) {
+        }
+        if (line_.starts_with("$J=G91G21X")) {
             ++jogs_;
             state_ = State::jog;
         } else if (line_.starts_with("G1X")) {
@@ -432,6 +494,46 @@ class TestController {
             return;
         }
         reply("ok\r\n");
+    }
+
+    bool execute_system_line() {
+        if (line_ == "$I") {
+            if (config_.grblhal) {
+                reply("[FIRMWARE:grblHAL]\r\n");
+            }
+            reply(config_.gd32 ? "[VER:GD32 V2.1.20220827:]\r\n" : "[VER:1.1h.20190825:]\r\n");
+            reply("[OPT:V,15,128]\r\n");
+        } else if (line_ == "$$") {
+            read_settings();
+            return true;
+        } else if (write_setting()) {
+            return true;
+        } else if (line_ == "$G") {
+            ++mode_reads_;
+            omit_next_offset_ = intermittent_offset_;
+            if (mode_reads_ == 2 && change_offset_on_modes_) {
+                ++offset_x_;
+            }
+            reply(config_.managed_motion ? "[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F100 S0]\r\n"
+                                         : "[GC:G0 G54 G17 G20 G91 G94 M5 M9 T0 F10 S0]\r\n");
+        } else if (line_ == "$#") {
+            reply(config_.managed_motion ? "[TLO:0.000]\r\n[PRB:4.000,6.000,-16.000:1]\r\n"
+                                         : "[TLO:0.000]\r\n");
+        } else if (line_ == "$H") {
+            ++homes_;
+            if (silence_home_.exchange(false)) {
+                home_reply_pending_ = true;
+                return true;
+            }
+            state_ = State::idle;
+        } else if (line_ == "$X") {
+            force_alarm_ = false;
+            state_ = State::idle;
+        } else {
+            return false;
+        }
+        reply("ok\r\n");
+        return true;
     }
 
     bool write_setting() {
@@ -539,18 +641,24 @@ class TestController {
     std::string port_;
     std::string line_;
     State state_ = State::idle;
-    double x_ = 0;
-    double y_ = 0;
-    double z_ = kHomeZ;
+    static constexpr double kManagedHomeX = 4;
+    static constexpr double kManagedHomeY = 6;
+    static constexpr double kManagedHomeZ = -15;
+    double x_ = config_.managed_motion ? kManagedHomeX : 0;
+    double y_ = config_.managed_motion ? kManagedHomeY : 0;
+    double z_ = config_.managed_motion ? kManagedHomeZ : kHomeZ;
     std::atomic_int offset_x_{0};
     std::atomic_int offset_y_{0};
-    std::atomic_int offset_z_{kHomeZ};
+    std::atomic<double> offset_z_{kHomeZ};
+    std::atomic<ProbeReply> probe_reply_{ProbeReply::success};
     std::atomic_bool accept_program_{false};
     std::atomic_bool reject_program_block_{false};
     std::atomic_bool change_offset_on_modes_{false};
     std::atomic_bool intermittent_offset_{false};
     bool omit_next_offset_ = false;
     unsigned mode_reads_ = 0;
+    bool stale_probe_sent_ = false;
+    std::atomic_bool defer_managed_jog_{false};
     std::atomic_bool report_position_{true};
     std::atomic_bool suppress_status_{false};
     std::atomic_bool silence_home_{false};
@@ -1342,6 +1450,277 @@ void home_and_zero(const Fixture& rig, io::LocalClient& observer) {
     CHECK(zero.at("outcome") == "completed");
 }
 
+constexpr Fixture::MachineConfig kManagedFixture{.text = {},
+                                                 .controller = {.managed_motion = true}};
+
+void zero_xy(io::LocalClient& client) {
+    for (const auto* const axis : {"x", "y"}) {
+        REQUIRE(
+            wait_operation(client, request(client, "zero", {{"axis", axis}}, axis)).at("outcome") ==
+            "completed");
+    }
+}
+
+TEST_CASE("A fresh Z probe establishes work zero at the trigger with a plate offset", "[probe]") {
+    Fixture rig{kManagedFixture};
+    auto client = rig.client();
+    home(*client);
+    zero_xy(*client);
+    const auto output = rig.cli({"probe-z", "4", "--feed", "60", "--plate-offset", "1.5"});
+    const auto result = Json::parse(output.output);
+    INFO(result.dump());
+    REQUIRE(output.status == 0);
+    REQUIRE(result.at("outcome") == "completed");
+    const auto& details = result.at("details");
+    CHECK(details.at("trigger_machine").at("z_mm") == -16);
+    constexpr double kExpectedWorkZeroMm = -17.5;
+    CHECK(details.at("work_offset").at("z_mm") == kExpectedWorkZeroMm);
+    CHECK(details.at("work_offset").at("x_mm") == 4);
+    CHECK(details.at("work_offset").at("y_mm") == 6);
+    CHECK(result.at("state_after").at("work_reference") == true);
+    const auto trace = rig.controller->command_trace();
+    CHECK(std::ranges::find(trace, "M5G21G91G94G38.2Z-4.000000F60.000000") != trace.end());
+    CHECK(std::ranges::find(trace, "G21G90G10L20P0Z1.400000") != trace.end());
+}
+
+TEST_CASE("Unverified Z probing never establishes work zero", "[probe]") {
+    Fixture rig{kManagedFixture};
+    auto client = rig.client();
+    home(*client);
+    zero_xy(*client);
+    using Reply = TestController::ProbeReply;
+    auto probe = Reply::success;
+    SECTION("already asserted input") { probe = Reply::already_triggered; }
+    SECTION("missed trigger") { probe = Reply::missed; }
+    SECTION("position disappeared after contact") { probe = Reply::lost_position; }
+    SECTION("offset readback mismatch") { probe = Reply::bad_offset; }
+    SECTION("historical probe report from a preceding command") { probe = Reply::stale; }
+    rig.controller->probe_reply(probe);
+    const auto result = wait_operation(
+        *client, request(*client, "probe-z",
+                         {{"travel_mm", 4}, {"feed_mm_per_min", 60}, {"plate_offset_mm", 1}},
+                         "blocked-probe"));
+    CHECK(result.at("outcome") != "completed");
+    CHECK(result.at("state_after").at("work_reference") == false);
+    const auto trace = rig.controller->command_trace();
+    const auto sent_probe = std::ranges::any_of(
+        trace, [](const auto& line) { return line.find("G38.2") != std::string::npos; });
+    const auto sent_offset = std::ranges::any_of(
+        trace, [](const auto& line) { return line.starts_with("G21G90G10L20"); });
+    CHECK(sent_probe == (probe != Reply::already_triggered));
+    CHECK(sent_offset == (probe == Reply::bad_offset));
+}
+
+constexpr std::string_view kMarkerProgram =
+    "G21G90\nG0Z0\nG0X2Y3\nG1X8Y3F100\nG1X8Y9\nG1X2Y9\nG1X2Y3\nM2\n";
+
+std::vector<std::string> managed_motion_trace(const TestController& controller) {
+    auto trace = controller.command_trace();
+    std::erase_if(trace, [](const auto& line) {
+        return (line.starts_with('$') && !line.starts_with("$J=")) ||
+               line.starts_with("G10L20P0") || line.size() == 1;
+    });
+    return trace;
+}
+
+Json run_managed(const Fixture& rig, io::LocalClient& client, std::string_view kind,
+                 double retract_mm = 10) {
+    return request(client, "run",
+                   {{"file", rig.program.string()},
+                    {"managed", kind},
+                    {"entry_x_mm", 2},
+                    {"entry_y_mm", 3},
+                    {"retract_z_mm", retract_mm}},
+                   "managed-run");
+}
+
+TEST_CASE("Managed marker starts at declared entry and parks raised at work XY zero",
+          "[managed-run]") {
+    Fixture rig{kManagedFixture};
+    auto client = rig.client();
+    home_and_zero(rig, *client);
+    std::ofstream(rig.program) << kMarkerProgram;
+    rig.controller->accept_program();
+    rig.controller->release_job();
+    const auto output = rig.cli(
+        {"run", rig.program.string(), "--managed", "marker", "--entry-x", "2", "--entry-y", "3"});
+    const auto result = Json::parse(output.output);
+    INFO(result.dump());
+    REQUIRE(output.status == 0);
+    REQUIRE(result.at("outcome") == "completed");
+    const std::vector<std::string> expected{"$J=G21G90G53Z-5.000000F300.000000",
+                                            "$J=G21G90G53X6.000000Y9.000000F300.000000",
+                                            "$J=G21G90G53Z-15.000000F60.000000",
+                                            "G21G90",
+                                            "G0Z0",
+                                            "G0X2Y3",
+                                            "G1X8Y3F100",
+                                            "G1X8Y9",
+                                            "G1X2Y9",
+                                            "G1X2Y3",
+                                            "M2",
+                                            "M5",
+                                            "$J=G21G90G53Z-5.000000F300.000000",
+                                            "$J=G21G90G53X4.000000Y6.000000F300.000000"};
+    CHECK(managed_motion_trace(*rig.controller) == expected);
+    CHECK(result.at("details").at("entry_machine") ==
+          Json({{"x_mm", 6}, {"y_mm", 9}, {"z_mm", -15}, {"a", nullptr}}));
+    CHECK(result.at("details").at("final_work") ==
+          Json({{"x_mm", 0}, {"y_mm", 0}, {"z_mm", 10}, {"a", nullptr}}));
+    const auto directory = rig.root / "jobs" / result.at("run_id").get<std::string>();
+    const auto metadata = Json::parse(read_file(directory / "job.json"));
+    const auto record =
+        Json::parse(read_file(directory / metadata.at("latest_record").get<std::string>()));
+    CHECK(metadata.at("managed_run").at("retract_z_mm") == 10);
+    CHECK(metadata.at("managed_run").at("entry_moves").at(0).at("confirmed_machine").is_null());
+    CHECK(record.at("managed_run").at("entry_moves").at(2).at("confirmed_machine").at("z_mm") ==
+          -15);
+    CHECK(record.at("managed_run").at("finish_moves").at(1).at("confirmed_machine").at("x_mm") ==
+          4);
+    CHECK(record.at("completed_lines") == 8);
+}
+
+TEST_CASE("Managed carve preserves the programmed approach and exit", "[managed-run]") {
+    Fixture rig{kManagedFixture};
+    auto client = rig.client();
+    home_and_zero(rig, *client);
+    std::ofstream(rig.program) << "G21G90\nG0Z4\nM3S5000\nG1Z-1F100\nG1X7\nG0Z9\nM2\n";
+    rig.controller->accept_program();
+    rig.controller->release_job();
+    const auto result = wait_operation(*client, run_managed(rig, *client, "carve", 8));
+    INFO(result.dump());
+    REQUIRE(result.at("outcome") == "completed");
+    const std::vector<std::string> expected{"$J=G21G90G53Z-7.000000F300.000000",
+                                            "$J=G21G90G53X6.000000Y9.000000F300.000000",
+                                            "G21G90",
+                                            "G0Z4",
+                                            "M3S5000",
+                                            "G1Z-1F100",
+                                            "G1X7",
+                                            "G0Z9",
+                                            "M2",
+                                            "M5",
+                                            "$J=G21G90G53X4.000000Y6.000000F300.000000"};
+    CHECK(managed_motion_trace(*rig.controller) == expected);
+    CHECK(result.at("details").at("retract_z_mm") == 8);
+    CHECK(result.at("details").at("final_work").at("z_mm") == 9);
+}
+
+TEST_CASE("Invalid managed clearance or entry blocks all motion", "[managed-run]") {
+    Fixture rig{kManagedFixture};
+    auto client = rig.client();
+    home_and_zero(rig, *client);
+    std::ofstream(rig.program) << kMarkerProgram;
+    auto retract = core::ManagedRunSettings::kDefaultRetractMm;
+    SECTION("clearance above machine travel") {
+        constexpr double kUnreachableRetractMm = 16;
+        retract = kUnreachableRetractMm;
+    }
+    SECTION("rapid displaces the declared marker entry") {
+        std::ofstream(rig.program) << "G21G90\nG0Z0\nG0X3Y3\nG1X8Y3F100\n";
+    }
+    SECTION("verified work offset changed before admission") {
+        constexpr int kDriftedOffsetX = 5;
+        rig.controller->report_offset_x(kDriftedOffsetX);
+    }
+    SECTION("linear move shorter than a controller step precedes a rapid") {
+        std::ofstream(rig.program) << "G21G90\nG0Z0\nG1X2.002F60\nG0X12\nG1X13\n";
+    }
+    SECTION("diagonal sub-step movement cannot count as a marker stroke") {
+        std::ofstream(rig.program)
+            << "G21G90\nG0X1.996Y2.996\nG1X2.004Y3.004F60\nG0X12Y3\nG1X13Y3\n";
+    }
+    SECTION("a tiny partial arc cannot count as a full circle") {
+        std::ofstream(rig.program) << "G21G90\nG3X2.0001Y3I0J1F60\nG0X12Y3\nG1X13Y3\n";
+    }
+    const auto result = wait_operation(*client, run_managed(rig, *client, "marker", retract));
+    CHECK(result.at("outcome") == "failed");
+    CHECK(managed_motion_trace(*rig.controller).empty());
+}
+
+void check_no_marker_finish(const TestController& controller) {
+    const auto trace = managed_motion_trace(controller);
+    CHECK(std::ranges::count_if(trace, [](const auto& line) { return line.starts_with("$J="); }) ==
+          3);
+    CHECK(std::ranges::find(trace, "M5") == trace.end());
+}
+
+void check_marker_hold(io::LocalClient& client, const Json& submitted) {
+    const auto held =
+        wait_operation(client, request(client, "hold", Json::object(), "held-marker"));
+    REQUIRE(held.at("outcome") == "completed");
+    CHECK(request(client, "operation", {{"operation_id", submitted.at("operation_id")}})
+              .at("outcome") == "accepted");
+}
+
+void check_marker_abort(io::LocalClient& client, const Json& submitted) {
+    const auto aborted =
+        wait_operation(client, request(client, "abort", Json::object(), "aborted-marker"));
+    CHECK(aborted.at("outcome") == "completed");
+    CHECK(wait_operation(client, submitted).at("outcome") == "aborted");
+}
+
+TEST_CASE("Interrupted managed streaming never starts the normal finish", "[managed-run]") {
+    Fixture rig{kManagedFixture};
+    auto client = rig.client();
+    home_and_zero(rig, *client);
+    std::ofstream(rig.program) << kMarkerProgram;
+    rig.controller->accept_program();
+    const auto submitted = run_managed(rig, *client, "marker");
+    REQUIRE(submitted.at("outcome") == "accepted");
+    constexpr unsigned kMarkerBlocks = 8;
+    eventually([&] { return rig.controller->program_lines() == kMarkerBlocks; });
+    SECTION("confirmed hold remains gated") { check_marker_hold(*client, submitted); }
+    SECTION("abort resets the controller") { check_marker_abort(*client, submitted); }
+    SECTION("alarm invalidates the run") {
+        rig.controller->alarm();
+        CHECK(wait_operation(*client, submitted).at("outcome") == "interrupted");
+    }
+    check_no_marker_finish(*rig.controller);
+}
+
+TEST_CASE("Hold and abort during managed entry gate every remaining move", "[managed-run]") {
+    Fixture rig{kManagedFixture};
+    auto client = rig.client();
+    home_and_zero(rig, *client);
+    std::ofstream(rig.program) << kMarkerProgram;
+    rig.controller->accept_program();
+    rig.controller->defer_managed_jog();
+    const auto run = run_managed(rig, *client, "marker");
+    REQUIRE(run.at("outcome") == "accepted");
+    eventually([&] {
+        return request(*client, "status").at("state").at("controller").at("state") == "Jog";
+    });
+    std::string_view command;
+    SECTION("hold cancels the jog and prevents streaming") { command = "hold"; }
+    SECTION("abort completes after the reset banner") { command = "abort"; }
+    const auto control =
+        wait_operation(*client, request(*client, command, Json::object(), "entry-control"));
+    CHECK(control.at("outcome") == (command == "abort" ? "completed" : "uncertain"));
+    CHECK(wait_operation(*client, run).at("outcome") == "failed");
+    CHECK(managed_motion_trace(*rig.controller) ==
+          std::vector<std::string>{"$J=G21G90G53Z-5.000000F300.000000"});
+}
+
+TEST_CASE("A drained carve stops its spindle when the final position is unavailable",
+          "[managed-run]") {
+    Fixture rig{kManagedFixture};
+    auto client = rig.client();
+    home_and_zero(rig, *client);
+    std::ofstream(rig.program) << "G21G90\nM3S5000\nG1Z-1F100\n";
+    rig.controller->accept_program();
+    const auto run = run_managed(rig, *client, "carve");
+    REQUIRE(run.at("outcome") == "accepted");
+    eventually([&] { return rig.controller->program_lines() == 3; });
+    rig.controller->report_position(false);
+    rig.controller->release_job();
+    CHECK(wait_operation(*client, run).at("outcome") == "uncertain");
+    const auto trace = managed_motion_trace(*rig.controller);
+    CHECK(trace.back() == "M5");
+    CHECK(std::ranges::count_if(trace, [](const auto& line) { return line.starts_with("$J="); }) ==
+          2);
+}
+
 TEST_CASE("Home, work zero and a bounded jog share status while disconnect cancels the jog") {
     Fixture rig;
     auto observer = rig.client();
@@ -1996,6 +2375,43 @@ TEST_CASE("Recovery rewinds to the next sendable line and waits for separate spi
     CHECK(replayed.at("operation_id") != positioned.at("operation_id"));
     check_recovery_replay(*rig.controller);
     check_recovery_journal(rig, replayed, {setup.at("operation_id"), plan.at("file_hash"), staged});
+}
+
+void approve_replay_after_reset(io::LocalClient& client, const Json& plan) {
+    REQUIRE(wait_operation(client, request(client, "home", Json::object(), "home-for-replay"))
+                .at("outcome") == "completed");
+    REQUIRE(wait_operation(client, request(client, "zero", {{"axis", "all"}}, "zero-for-replay"))
+                .at("outcome") == "completed");
+    REQUIRE(recovery_request(client, "recover-setup", plan).at("outcome") == "completed");
+    REQUIRE(recovery_request(client, "recover", plan).at("outcome") == "completed");
+}
+
+TEST_CASE("Failed managed entry cannot attach its plan to a later checkpoint replay",
+          "[recovery]") {
+    const Fixture rig(Fixture::MachineConfig{machine_recovery_config()});
+    static_cast<void>(seed_recovery_journal(rig));
+    auto client = rig.client();
+    home_and_zero(rig, *client);
+    std::ofstream(rig.program) << kMarkerProgram;
+    constexpr double kReachableRetractMm = 2;
+    const auto failed =
+        wait_operation(*client, run_managed(rig, *client, "marker", kReachableRetractMm));
+    REQUIRE(failed.at("outcome") == "failed");
+    CHECK(failed.at("reason") == "managed move or spindle stop was not acknowledged");
+
+    REQUIRE(rig.cli({"abort"}).status == 0);
+    eventually([&] { return request(*client, "status").at("state").at("report_units") == "mm"; });
+    const auto plan = select_older_recovery(rig).at("plan_id");
+    approve_replay_after_reset(*client, plan);
+    rig.controller->release_job();
+    const auto replay = recovery_request(*client, "recover-spindle", plan);
+    REQUIRE(replay.at("outcome") == "completed");
+    const auto directory = rig.root / "jobs" / replay.at("run_id").get<std::string>();
+    const auto metadata = Json::parse(read_file(directory / "job.json"));
+    const auto record =
+        Json::parse(read_file(directory / metadata.at("latest_record").get<std::string>()));
+    CHECK_FALSE(record.contains("managed_run"));
+    CHECK_FALSE(replay.contains("details"));
 }
 
 TEST_CASE("Checkpoint recovery rejects missing position, offset drift and modified staged bytes",

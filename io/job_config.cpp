@@ -163,6 +163,27 @@ core::Result<core::JobSettings> load_job_settings(const std::filesystem::path& p
 
 namespace {
 
+core::ManagedRunSettings read_managed_run(const toml::table& table) {
+    core::ManagedRunSettings settings;
+    settings.retract_z_mm = get_or(table, "retract_z_mm", settings.retract_z_mm);
+    settings.traverse_feed_mm_per_min =
+        get_or(table, "traverse_feed_mm_per_min", settings.traverse_feed_mm_per_min);
+    settings.approach_feed_mm_per_min =
+        get_or(table, "approach_feed_mm_per_min", settings.approach_feed_mm_per_min);
+    constexpr double kMaximumFeed = 10'000;
+    constexpr double kMinimumFeed = 0.001;
+    if (!std::isfinite(settings.retract_z_mm) || settings.retract_z_mm <= 0 ||
+        !std::isfinite(settings.traverse_feed_mm_per_min) ||
+        settings.traverse_feed_mm_per_min < kMinimumFeed ||
+        settings.traverse_feed_mm_per_min > kMaximumFeed ||
+        !std::isfinite(settings.approach_feed_mm_per_min) ||
+        settings.approach_feed_mm_per_min < kMinimumFeed ||
+        settings.approach_feed_mm_per_min > settings.traverse_feed_mm_per_min) {
+        throw std::invalid_argument("managed run retract height or feeds are out of range");
+    }
+    return settings;
+}
+
 core::RecoverySettings read_recovery(const toml::table& table) {
     constexpr auto kMaximumWarmup = std::chrono::minutes{10};
     constexpr auto kMinimumFeed = 0.001;
@@ -231,6 +252,9 @@ core::Result<core::MachineProfile> load_machine_profile(const std::filesystem::p
         }
         if (config.contains("recovery")) {
             profile.recovery = read_recovery(require_table(config, "recovery"));
+        }
+        if (config.contains("managed_run")) {
+            profile.managed_run = read_managed_run(require_table(config, "managed_run"));
         }
         return profile;
     } catch (const toml::parse_error& error) {

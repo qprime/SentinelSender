@@ -331,6 +331,7 @@ std::string_view job_status(JobState state) {
         case JobState::hold_requested:
         case JobState::resuming:
         case JobState::stopping:
+        case JobState::finishing:
         case JobState::finalizing:
             return "running";
         case JobState::power_interrupting:

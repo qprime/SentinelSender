@@ -180,6 +180,40 @@ Json position_json(const core::PositionFrames& position) {
             {"offset", coordinates_json(position.offset)}};
 }
 
+std::string_view clearance_move_name(core::ClearanceMoveKind kind) {
+    switch (kind) {
+        case core::ClearanceMoveKind::raise:
+            return "raise";
+        case core::ClearanceMoveKind::traverse:
+            return "traverse";
+        case core::ClearanceMoveKind::approach:
+            return "approach";
+    }
+    return "unknown";
+}
+
+Json clearance_moves_json(const std::vector<core::ClearanceMoveEvidence>& moves) {
+    auto result = Json::array();
+    for (const auto& move : moves) {
+        result.push_back({{"kind", clearance_move_name(move.kind)},
+                          {"target_machine", coordinates_json(move.target_machine)},
+                          {"feed_mm_per_min", move.feed_mm_per_min},
+                          {"confirmed_machine", coordinates_json(move.confirmed_machine)}});
+    }
+    return result;
+}
+
+Json managed_json(const core::ManagedRunEvidence& run) {
+    const auto& options = run.options;
+    return {{"kind", options.kind == core::ManagedRunKind::marker ? "marker" : "carve"},
+            {"entry_work", coordinates_json(options.entry_work)},
+            {"retract_z_mm", options.settings.retract_z_mm},
+            {"work_offset", coordinates_json(run.work_offset)},
+            {"program_end_machine", coordinates_json(run.program_end_machine)},
+            {"entry_moves", clearance_moves_json(run.entry)},
+            {"finish_moves", clearance_moves_json(run.finish)}};
+}
+
 Json modes_json(const core::ModalState& modes) {
     return {{"units", optional_json(modes.units)},
             {"distance", optional_json(modes.distance)},
@@ -304,7 +338,7 @@ std::optional<SavedCheckpoint> read_checkpoint(const RecordFiles::value_type& fi
 Json make_record(const core::JobRecord& record, std::string_view run_id, std::string_view hash,
                  std::size_t sequence, std::string_view now) {
     const auto& progress = record.snapshot.progress;
-    return {
+    Json result{
         {"schema_version", kSchema},
         {"job_id", run_id},
         {"file_hash", hash},
@@ -324,6 +358,10 @@ Json make_record(const core::JobRecord& record, std::string_view run_id, std::st
         {"modes", modes_json(record.modes)},
         {"resume_eligible", record.resume_eligible},
         {"terminal", record.terminal}};
+    if (record.managed) {
+        result["managed_run"] = managed_json(*record.managed);
+    }
+    return result;
 }
 
 Json power_reading(const std::optional<core::UpsReading>& reading) {
@@ -518,6 +556,20 @@ WriteResult Journal::approve_spindle(std::string_view operation_id) {
     }
     metadata["recovery"]["spindle_approval"] = {{"operation_id", operation_id},
                                                 {"timestamp", timestamp()}};
+    auto serialized = metadata.dump();
+    if (auto failure = publish_(directory_ / kMetadata, serialized)) {
+        return failure;
+    }
+    metadata_ = std::move(serialized);
+    return std::nullopt;
+}
+
+WriteResult Journal::record_managed_plan(const core::ManagedRunEvidence& plan) {
+    if (id_.empty() || terminal_ || pending_terminal_ || sequence_ != 0) {
+        return Failure{"managed run plan must precede execution", {}};
+    }
+    auto metadata = Json::parse(metadata_);
+    metadata["managed_run"] = managed_json(plan);
     auto serialized = metadata.dump();
     if (auto failure = publish_(directory_ / kMetadata, serialized)) {
         return failure;

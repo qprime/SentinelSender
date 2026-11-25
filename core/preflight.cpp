@@ -11,6 +11,8 @@
 #include <string_view>
 #include <utility>
 
+#include "sentinel/core/recovery.hpp"
+
 namespace sentinel::core {
 namespace {
 
@@ -37,6 +39,8 @@ constexpr int kProgramEndAndReset = 30;
 constexpr int kMaxLineNumber = 9'999'999;
 constexpr std::size_t kWordLetters = 26;
 constexpr double kHalfStep = 0.5;
+constexpr double kGeneratedWireErrorMm = 0.0000005;
+constexpr std::size_t kZAxis = 2;
 constexpr double kRotationErrorDivisor = 8;
 constexpr double kRotationStepSquaredFactor = 18;
 constexpr double kMillimetersPerInch = 25.4;
@@ -89,6 +93,31 @@ Range starting_position_range(double position, double report_error, Range steps_
                      std::max(last_step / steps_per_mm.minimum, last_step / steps_per_mm.maximum))};
 }
 
+Range step_calibration(const TravelPrecision& precision, std::size_t axis) {
+    const auto steps = precision.steps_per_mm.at(axis);
+    return {steps - precision.step_setting_uncertainty, steps + precision.step_setting_uncertainty};
+}
+
+Range rounded_position_range(Range target, Range calibration) {
+    const auto low = std::round(
+        std::min(target.minimum * calibration.minimum, target.minimum * calibration.maximum));
+    const auto high = std::round(
+        std::max(target.maximum * calibration.minimum, target.maximum * calibration.maximum));
+    return {std::min(low / calibration.minimum, low / calibration.maximum),
+            std::max(high / calibration.minimum, high / calibration.maximum)};
+}
+
+bool contains_range(const Bounds& bounds, std::size_t axis, Range range) {
+    return range.minimum <= range.maximum && bounds.contains(axis, range.minimum) &&
+           bounds.contains(axis, range.maximum);
+}
+
+Range measured_position_range(double position, const TravelPrecision& precision, std::size_t axis) {
+    return starting_position_range(
+        position, precision.position_uncertainty_mm + kControllerRoundoff * std::abs(position),
+        step_calibration(precision, axis));
+}
+
 struct Block {
     AxisWords target;
     AxisWords center;
@@ -100,6 +129,7 @@ struct Block {
     std::optional<double> dwell_seconds;
     bool dwell = false;
     bool program_end = false;
+    bool starts_spindle = false;
 };
 
 template <typename Value>
@@ -193,8 +223,11 @@ bool accept_word(Block& block, char letter, double value) {
             if (value == kProgramEnd || value == kProgramEndAndReset) {
                 return !std::exchange(block.program_end, true);
             }
-            return value == kSpindleClockwise || value == kSpindleCounterclockwise ||
-                   value == kSpindleOff || value == kMistCoolant || value == kFloodCoolant ||
+            if (value == kSpindleClockwise || value == kSpindleCounterclockwise) {
+                block.starts_spindle = true;
+                return true;
+            }
+            return value == kSpindleOff || value == kMistCoolant || value == kFloodCoolant ||
                    value == kCoolantOff;
         case 'X':
         case 'Y':
@@ -453,14 +486,161 @@ std::optional<Failure> advance_path(Path& path, const Block& block, const Bounds
     return std::nullopt;
 }
 
+std::optional<Failure> check_measured_travel_start(const Coordinates& start, const Bounds& bounds,
+                                                   const TravelPrecision& precision) {
+    const auto position = xyz(start);
+    for (std::size_t axis = 0; axis < position.size(); ++axis) {
+        if (step_calibration(precision, axis).minimum <= 0 ||
+            !contains_range(bounds, axis,
+                            measured_position_range(position.at(axis), precision, axis))) {
+            return Failure{"cannot verify starting machine position: " + outside_axis(axis), {}};
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<Failure> check_clearance_target(const ClearanceMoveEvidence& move,
+                                              const Bounds& bounds,
+                                              const TravelPrecision& precision) {
+    const auto target = xyz(move.target_machine);
+    const bool traverse = move.kind == ClearanceMoveKind::traverse;
+    for (std::size_t axis = 0; axis < target.size(); ++axis) {
+        if (traverse == (axis == kZAxis)) {
+            continue;
+        }
+        const auto value = target.at(axis);
+        const auto uncertainty = kGeneratedWireErrorMm + kControllerRoundoff * std::abs(value);
+        const auto calibration = step_calibration(precision, axis);
+        if (calibration.minimum <= 0 ||
+            !contains_range(
+                bounds, axis,
+                rounded_position_range({value - uncertainty, value + uncertainty}, calibration))) {
+            return Failure{"generated clearance move: " + outside_axis(axis), {}};
+        }
+    }
+    return std::nullopt;
+}
+
+double rounded_to_step(double position, double steps_per_mm) {
+    return std::round(position * steps_per_mm) / steps_per_mm;
+}
+
 Failure at_line(const ProgramLine& line, const Failure& failure) {
     return {"source line " + std::to_string(line.source_line) + ": " + failure.detail, {}};
 }
 
+bool changes_marker_step(const Path& before, const Path& after, const TravelPrecision& precision) {
+    for (std::size_t axis = 0; axis < kZAxis; ++axis) {
+        const auto range = [axis, &precision](const Path& path) {
+            const auto position = path.machine.at(axis);
+            const auto uncertainty = path.uncertainty.at(axis);
+            return rounded_position_range({position - uncertainty, position + uncertainty},
+                                          step_calibration(precision, axis));
+        };
+        const auto before_steps = range(before);
+        const auto after_steps = range(after);
+        if (before_steps.maximum < after_steps.minimum ||
+            after_steps.maximum < before_steps.minimum) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::optional<Failure> check_marker_block(const Block& block, const Path& before, const Path& after,
+                                          const PreflightStart& start, bool& drawing) {
+    if (block.starts_spindle) {
+        return Failure{"marker program requests spindle motion", {}};
+    }
+    constexpr double kToleranceMm = 0.001;
+    const auto work_zero = after.offset.at(2);
+    if (after.machine.at(2) < work_zero - kManagedPositionToleranceMm ||
+        (after.plane != Plane::xy && has_word(block.center))) {
+        return Failure{"marker program may move below work Z zero", {}};
+    }
+    if (drawing) {
+        return std::nullopt;
+    }
+    const auto xy_from_entry = [&start](const Path& point) {
+        return std::hypot(point.machine.at(0) - start.machine.x_mm,
+                          point.machine.at(1) - start.machine.y_mm);
+    };
+    const auto xy_delta = std::hypot(after.machine.at(0) - before.machine.at(0),
+                                     after.machine.at(1) - before.machine.at(1));
+    const bool has_center = has_word(block.center);
+    constexpr std::string_view kEntryFailure =
+        "first marker stroke must start at the declared entry at work Z zero";
+    if (after.motion == MotionMode::rapid || (xy_delta <= kToleranceMm && !has_center)) {
+        if (xy_from_entry(after) > kManagedPositionToleranceMm) {
+            return Failure{std::string{kEntryFailure}, {}};
+        }
+        return std::nullopt;
+    }
+    if (xy_from_entry(before) > kManagedPositionToleranceMm ||
+        std::abs(before.machine.at(2) - work_zero) > kManagedPositionToleranceMm ||
+        std::abs(after.machine.at(2) - work_zero) > kManagedPositionToleranceMm) {
+        return Failure{std::string{kEntryFailure}, {}};
+    }
+    const auto xy_steps = std::min(start.steps_per_mm.at(0), start.steps_per_mm.at(1));
+    const auto minimum_stroke =
+        1 / (xy_steps - start.steps_per_mm_uncertainty) + 2 * start.position_uncertainty_mm;
+    const auto scale = after.units == Units::inch ? kMillimetersPerInch : 1;
+    const auto full_circle_radius =
+        has_center && xy_delta == 0
+            ? scale * std::hypot(block.center.at(0).value_or(0), block.center.at(1).value_or(0))
+            : 0;
+    const TravelPrecision precision{start.steps_per_mm, start.steps_per_mm_uncertainty,
+                                    start.position_uncertainty_mm};
+    if (full_circle_radius <= minimum_stroke && !changes_marker_step(before, after, precision)) {
+        return Failure{"first marker stroke is too small to verify at controller step resolution",
+                       {}};
+    }
+    drawing = true;
+    return std::nullopt;
+}
+
 }  // namespace
 
-std::optional<Failure> check_program_travel(const Program& program, const PreflightStart& start,
-                                            const Envelope& envelope, const std::stop_token& stop) {
+std::optional<Failure> check_probe_travel(const Coordinates& start, double travel_mm,
+                                          const Envelope& envelope,
+                                          const TravelPrecision& precision) {
+    const Bounds bounds{xyz(envelope.minimum), xyz(envelope.maximum), {}};
+    if (const auto failure = check_measured_travel_start(start, bounds, precision)) {
+        return failure;
+    }
+    const auto range = measured_position_range(start.z_mm, precision, kZAxis);
+    const auto rounding =
+        kGeneratedWireErrorMm + kControllerRoundoff * (std::abs(start.z_mm) + travel_mm);
+    const auto target = rounded_position_range(
+        {range.minimum - travel_mm - rounding, range.maximum - travel_mm + rounding},
+        step_calibration(precision, kZAxis));
+    if (!contains_range(bounds, kZAxis, target)) {
+        return Failure{"Z probe stroke: " + outside_axis(kZAxis), {}};
+    }
+    return std::nullopt;
+}
+
+std::optional<Failure> check_clearance_move(const Coordinates& start,
+                                            const ClearanceMoveEvidence& move,
+                                            const Envelope& envelope,
+                                            const TravelPrecision& precision) {
+    const Bounds bounds{xyz(envelope.minimum), xyz(envelope.maximum), {}};
+    if (const auto failure = check_measured_travel_start(start, bounds, precision)) {
+        return failure;
+    }
+    return check_clearance_target(move, bounds, precision);
+}
+
+double clearance_readback_tolerance_mm(const TravelPrecision& precision, double z_mm) {
+    const auto calibration = step_calibration(precision, kZAxis);
+    const auto step_error = calibration.minimum > 0 ? kHalfStep / calibration.minimum : 0;
+    return precision.position_uncertainty_mm + kGeneratedWireErrorMm +
+           kControllerRoundoff * std::abs(z_mm) + step_error;
+}
+
+Result<Coordinates> preflight_program(const Program& program, const PreflightStart& start,
+                                      const Envelope& envelope, bool marker,
+                                      const std::stop_token& stop) {
     const auto& modes = start.modes;
     if (!modes.supported || !modes.units || !modes.distance || !modes.motion || !modes.plane ||
         !modes.work_system || !modes.feed_per_minute) {
@@ -497,6 +677,7 @@ std::optional<Failure> check_program_travel(const Program& program, const Prefli
             std::max(std::abs(position - range.minimum), std::abs(range.maximum - position)) +
             half_step;
     }
+    bool drawing = false;
     for (std::size_t index = 0; index < program.lines.size(); ++index) {
         if (stop.stop_requested()) {
             return Failure{"program travel check cancelled", {}};
@@ -506,10 +687,90 @@ std::optional<Failure> check_program_travel(const Program& program, const Prefli
         if (const auto* failure = std::get_if<Failure>(&block)) {
             return at_line(line, *failure);
         }
-        if (const auto failure = advance_path(path, std::get<Block>(block), bounds,
-                                              index + 1 == program.lines.size())) {
+        const auto& parsed = std::get<Block>(block);
+        const auto before = path;
+        if (const auto failure =
+                advance_path(path, parsed, bounds, index + 1 == program.lines.size())) {
             return at_line(line, *failure);
         }
+        if (marker) {
+            if (const auto failure = check_marker_block(parsed, before, path, start, drawing)) {
+                return at_line(line, *failure);
+            }
+        }
+    }
+    if (marker && !drawing) {
+        return Failure{"marker program has no XY stroke at the declared entry", {}};
+    }
+    return Coordinates{path.machine.at(0), path.machine.at(1), path.machine.at(2), {}};
+}
+
+Result<ManagedRunEvidence> plan_managed_run(const Program& program, const PreflightStart& start,
+                                            const Envelope& envelope,
+                                            const ManagedRunOptions& options,
+                                            const std::stop_token& stop) {
+    constexpr int kManagedWorkSystem = 54;
+    if (start.modes.work_system != kManagedWorkSystem || start.modes.spindle != Spindle::off) {
+        return Failure{"managed entry requires G54 with the spindle off", {}};
+    }
+    const TravelPrecision precision{start.steps_per_mm, start.steps_per_mm_uncertainty,
+                                    start.position_uncertainty_mm};
+    const Bounds bounds{xyz(envelope.minimum), xyz(envelope.maximum), {}};
+    if (const auto failure = check_measured_travel_start(start.machine, bounds, precision)) {
+        return *failure;
+    }
+    const ClearanceSettings clearance{options.settings.retract_z_mm, kManagedPositionToleranceMm};
+    const auto entry = plan_clearance(envelope, {start.machine, {}, start.work_offset, true},
+                                      options.entry_work, clearance);
+    if (const auto* failure = std::get_if<Failure>(&entry)) {
+        return Failure{"managed entry: " + failure->detail, {}};
+    }
+    const bool marker = options.kind == ManagedRunKind::marker;
+    const auto& path = std::get<ClearancePath>(entry);
+    auto program_start = start;
+    const auto& target = marker ? path.target : path.above_target;
+    program_start.machine = {rounded_to_step(target.x_mm, start.steps_per_mm.at(0)),
+                             rounded_to_step(target.y_mm, start.steps_per_mm.at(1)),
+                             rounded_to_step(target.z_mm, start.steps_per_mm.at(kZAxis)),
+                             {}};
+    const auto checked = preflight_program(program, program_start, envelope, marker, stop);
+    if (const auto* failure = std::get_if<Failure>(&checked)) {
+        return *failure;
+    }
+    const auto& program_end = std::get<Coordinates>(checked);
+    const auto finish =
+        plan_clearance(envelope, {program_end, {}, start.work_offset, true}, {}, clearance);
+    if (const auto* failure = std::get_if<Failure>(&finish)) {
+        return Failure{"managed finish: " + failure->detail, {}};
+    }
+    const auto& park = std::get<ClearancePath>(finish);
+    const auto traverse = options.settings.traverse_feed_mm_per_min;
+    const auto approach = options.settings.approach_feed_mm_per_min;
+    ManagedRunEvidence result{options,
+                              start.work_offset,
+                              program_end,
+                              {{ClearanceMoveKind::raise, path.raised, traverse},
+                               {ClearanceMoveKind::traverse, path.above_target, traverse}},
+                              {{ClearanceMoveKind::raise, park.raised, traverse},
+                               {ClearanceMoveKind::traverse, park.above_target, traverse}}};
+    if (marker) {
+        result.entry.push_back({ClearanceMoveKind::approach, path.target, approach});
+    }
+    for (const auto* moves : {&result.entry, &result.finish}) {
+        for (const auto& move : *moves) {
+            if (const auto failure = check_clearance_target(move, bounds, precision)) {
+                return *failure;
+            }
+        }
+    }
+    return result;
+}
+
+std::optional<Failure> check_program_travel(const Program& program, const PreflightStart& start,
+                                            const Envelope& envelope, const std::stop_token& stop) {
+    const auto result = preflight_program(program, start, envelope, false, stop);
+    if (const auto* failure = std::get_if<Failure>(&result)) {
+        return *failure;
     }
     return std::nullopt;
 }

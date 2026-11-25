@@ -68,7 +68,7 @@ class Bench {
             "bench", file, kLineLimit, [this](core::Result<core::PreparedJob> prepared) {
                 auto program = std::get<core::PreparedJob>(std::move(prepared)).program;
                 job.emplace(std::move(program), 0s, [this](machine::JobAction action) {
-                    std::visit([this](auto& item) { act(item); }, action);
+                    std::visit([this](auto& item) { this->act(item); }, action);
                 });
             }));
         finish_storage();
@@ -134,6 +134,9 @@ class Bench {
     void act(machine::SendJobLine& line) { session.submit_line(line.line, std::move(line.text)); }
     void act(const machine::ObserveJob& request) { session.request_status(request.request); }
     void act(machine::RealtimeCommand command) { session.send_realtime(command); }
+    static void act(const machine::ProgramDrained& /*unexpected*/) {
+        FAIL("unmanaged test job requested managed finish");
+    }
     void act(core::JobRecord& record) {
         const auto accepted =
             worker.try_append(std::move(record), [this](const io::WriteResult& result) {

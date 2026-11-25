@@ -102,6 +102,9 @@ StatusReport parse_status(std::string_view raw) {
             report.work_position = parse_position(field);
         } else if (key == "WCO") {
             report.work_offset = parse_position(field);
+        } else if (key == "Pn") {
+            report.probe_triggered =
+                report.probe_triggered || field.find('P') != std::string_view::npos;
         } else if (key == "Bf") {
             report.free_buffer = parse_buffer(field);
         }
@@ -110,6 +113,14 @@ StatusReport parse_status(std::string_view raw) {
 }
 
 }  // namespace
+
+std::optional<ProbeReport> parse_probe_report(std::string_view text) {
+    const auto position = parse_position(take_field(text, ':'));
+    if (!position || (text != "0" && text != "1")) {
+        return std::nullopt;
+    }
+    return ProbeReport{*position, text == "1"};
+}
 
 ControllerReply parse_controller_reply(std::string_view text) {
     if (text == "ok") {

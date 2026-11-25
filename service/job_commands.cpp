@@ -24,7 +24,8 @@ constexpr auto kRunReadbackBase = std::numeric_limits<std::uint64_t>::max();
 bool accepts_job_control(Command command, JobState state) {
     switch (command) {
         case Command::hold:
-            return state == JobState::running || state == JobState::draining;
+            return state == JobState::running || state == JobState::draining ||
+                   state == JobState::finishing;
         case Command::resume:
             return state == JobState::held;
         case Command::stop:
@@ -87,6 +88,20 @@ Json MachineService::run(const Request& request, ClientId client) {
         })) {
         return response("rejected", "run requires verified XYZ steps per millimeter");
     }
+    const auto kind = request.arguments.value("managed", std::string{});
+    if (!kind.empty() && !zero_verified_) {
+        return response("rejected", "managed run requires verified work X, Y, and Z zero");
+    }
+    clear_managed_run();
+    if (!kind.empty()) {
+        auto settings = profile_.managed_run;
+        settings.retract_z_mm = request.arguments.value("retract_z_mm", settings.retract_z_mm);
+        managed_options_ = core::ManagedRunOptions{
+            kind == "marker" ? core::ManagedRunKind::marker : core::ManagedRunKind::carve,
+            {request.arguments.at("entry_x_mm").get<double>(),
+             request.arguments.at("entry_y_mm").get<double>(), 0, std::nullopt},
+            settings};
+    }
     ++setup_revision_;
     auto result = accept(request, client);
     const auto requested_operation = result.at("operation_id").get<std::string>();
@@ -109,10 +124,26 @@ Json MachineService::run(const Request& request, ClientId client) {
 }
 
 Json MachineService::stop_before_run(const Request& request, ClientId client) {
+    if (pending_entry_abort_) {
+        return response("unavailable", "controller reset is already pending");
+    }
     const auto result = accept(request, client);
     const auto operation_id = result.at("operation_id").get<std::string>();
+    const bool entry_started = managed_entry_position_ || managed_motion_;
+    const auto command = request.spec->command;
     fail_prepared("operator cancelled the job before program transmission");
-    finish(operation_id, Outcome::completed, "program transmission prevented");
+    if (entry_started && command == Command::abort) {
+        constexpr auto kResetDeadline = std::chrono::seconds{4};
+        pending_entry_abort_ =
+            PendingEntryAbort{operation_id, epoch_, Clock::now() + kResetDeadline};
+        needs_reset_ = true;
+        invalidate_reference();
+        session_.send_realtime(machine::RealtimeCommand::reset);
+    } else {
+        finish(operation_id, entry_started ? Outcome::uncertain : Outcome::completed,
+               entry_started ? "managed entry interrupted; verify controller state"
+                             : "program transmission prevented");
+    }
     return requests_.at(request.id).result;
 }
 
@@ -151,7 +182,7 @@ void MachineService::read_run_tool_length(ControllerOperation& operation) {
 void MachineService::observe_run_start(ControllerOperation& operation,
                                        const machine::StatusObservation& status) {
     const auto phase = operation.phase;
-    if (phase == Phase::staging || phase == Phase::closing_stage ||
+    if (phase == Phase::staging || phase == Phase::closing_stage || phase == Phase::managed_entry ||
         ((phase == Phase::reply || phase == Phase::run_tool_length) && !preflight_start_)) {
         return;
     }
@@ -204,8 +235,17 @@ void MachineService::confirm_run_start(ControllerOperation& operation,
     if (!current.verified || !current.machine || !current.offset) {
         return;
     }
+    if (managed_options_ &&
+        (!zero_verified_ || !same_xyz(*current.offset, verified_work_offset_))) {
+        fail_prepared("managed run work offset differs from the verified work zero");
+        return;
+    }
     if (preflight_start_) {
-        start_program(status);
+        if (managed_run_ && !managed_entry_position_) {
+            begin_managed_entry(status);
+        } else {
+            start_program(status);
+        }
         return;
     }
     if (!prepared_ || !profile_.envelope || !report_units_) {
@@ -214,13 +254,22 @@ void MachineService::confirm_run_start(ControllerOperation& operation,
     }
     const double report_error =
         *report_units_ == core::Units::mm ? kMetricReportUncertaintyMm : kInchReportUncertaintyMm;
-    const double position_error = observed.machine ? report_error : 2 * report_error;
-    const std::array steps{steps_per_mm_.at(0).value_or(0), steps_per_mm_.at(1).value_or(0),
-                           steps_per_mm_.at(2).value_or(0)};
+    const auto precision = travel_precision(status);
     check_run_travel(operation, *prepared_, *profile_.envelope,
-                     {*current.machine, *current.offset, *modes_, position_error, report_error,
-                      steps, kSettingUncertainty, *tool_length_mm_, arc_tolerance_mm_.value_or(0),
-                      kSettingUncertainty});
+                     {*current.machine, *current.offset, *modes_, precision.position_uncertainty_mm,
+                      report_error, precision.steps_per_mm, precision.step_setting_uncertainty,
+                      *tool_length_mm_, arc_tolerance_mm_.value_or(0), kSettingUncertainty});
+}
+
+core::TravelPrecision MachineService::travel_precision(
+    const machine::StatusObservation& status) const {
+    const double report_error =
+        report_units_ == core::Units::mm ? kMetricReportUncertaintyMm : kInchReportUncertaintyMm;
+    const double position_error = status.report.machine_position ? report_error : 2 * report_error;
+    return {{steps_per_mm_.at(0).value_or(0), steps_per_mm_.at(1).value_or(0),
+             steps_per_mm_.at(2).value_or(0)},
+            kSettingUncertainty,
+            position_error};
 }
 
 void MachineService::check_run_travel(ControllerOperation& operation, core::PreparedJob& prepared,
@@ -229,33 +278,60 @@ void MachineService::check_run_travel(ControllerOperation& operation, core::Prep
     preflight_stop_ = std::stop_source{};
     operation.phase = Phase::checking_travel;
     operation.deadline = Clock::time_point::max();
-    boost::asio::post(preflight_worker_, [this, executor = timer_.get_executor(),
-                                          operation_id = operation.operation_id, start, envelope,
-                                          stop = preflight_stop_.get_token(),
-                                          program = std::move(prepared.program)]() mutable {
-        auto failure = core::check_program_travel(program, start, envelope, stop);
-        if (!stop.stop_requested()) {
-            boost::asio::post(executor, [this, operation_id, program = std::move(program),
-                                         failure = std::move(failure)]() mutable {
-                on_travel_checked(operation_id, std::move(program), failure);
-            });
-        }
-    });
+    boost::asio::post(
+        preflight_worker_,
+        [this, executor = timer_.get_executor(), operation_id = operation.operation_id, start,
+         envelope, stop = preflight_stop_.get_token(), options = managed_options_,
+         entered = managed_entry_position_.has_value(),
+         program = std::move(prepared.program)]() mutable {
+            core::Result<std::optional<core::ManagedRunEvidence>> result;
+            if (options && entered) {
+                const auto checked = core::preflight_program(
+                    program, start, envelope, options->kind == core::ManagedRunKind::marker, stop);
+                if (const auto* failure = std::get_if<core::Failure>(&checked)) {
+                    result = *failure;
+                }
+            } else if (options) {
+                auto planned = core::plan_managed_run(program, start, envelope, *options, stop);
+                if (const auto* failure = std::get_if<core::Failure>(&planned)) {
+                    result = *failure;
+                } else {
+                    result = std::get<core::ManagedRunEvidence>(std::move(planned));
+                }
+            } else if (const auto failure =
+                           core::check_program_travel(program, start, envelope, stop)) {
+                result = *failure;
+            }
+            if (!stop.stop_requested()) {
+                boost::asio::post(executor, [this, operation_id, program = std::move(program),
+                                             result = std::move(result)]() mutable {
+                    on_travel_checked(operation_id, std::move(program), std::move(result));
+                });
+            }
+        });
 }
 
-void MachineService::on_travel_checked(std::string_view operation_id, core::Program program,
-                                       const std::optional<core::Failure>& failure) {
+void MachineService::on_travel_checked(
+    std::string_view operation_id, core::Program program,
+    core::Result<std::optional<core::ManagedRunEvidence>> result) {
     if (!prepared_ || !controller_operation_ ||
         controller_operation_->operation_id != operation_id ||
         controller_operation_->phase != Phase::checking_travel) {
         return;
     }
-    if (failure) {
+    if (const auto* failure = std::get_if<core::Failure>(&result)) {
         fail_prepared(failure->detail);
         return;
     }
     prepared_->program = std::move(program);
-    read_run_modes(*controller_operation_);
+    if (!managed_entry_position_) {
+        managed_run_ = std::get<std::optional<core::ManagedRunEvidence>>(std::move(result));
+    }
+    if (managed_run_ && !managed_entry_position_) {
+        publish_managed_plan();
+    } else {
+        read_run_modes(*controller_operation_);
+    }
 }
 
 void MachineService::fail_prepared(std::string reason) {
@@ -263,9 +339,16 @@ void MachineService::fail_prepared(std::string reason) {
         return;
     }
     preflight_stop_.request_stop();
+    if (managed_motion_) {
+        cancel_managed_motion();
+        needs_reset_ = true;
+        invalidate_reference();
+        session_.send_realtime(machine::RealtimeCommand::jog_cancel);
+        session_.send_realtime(machine::RealtimeCommand::hold);
+    }
     preflight_start_.reset();
     stage_failure_ = std::move(reason);
-    if (prepared_) {
+    if (prepared_ && controller_operation_->phase != Phase::saving_managed_plan) {
         cancel_pending_stage();
     }
 }
@@ -278,7 +361,7 @@ void MachineService::cancel_pending_stage() {
     controller_operation_->deadline = Clock::time_point::max();
     prepared_.reset();
     const core::JobRecord record{
-        {JobState::failed, {}, stage_failure_}, staging_epoch_, {}, {}, false, true};
+        {JobState::failed, {}, stage_failure_}, staging_epoch_, {}, {}, false, true, managed_run_};
     const auto accepted = writer_.try_append(record, [this](const io::WriteResult& failure) {
         if (failure) {
             needs_reset_ = true;
@@ -309,7 +392,9 @@ void MachineService::start_program(const machine::StatusObservation& status) {
                                      machine::StatusRequestId{next_job_request_},
                                      true,
                                      true,
-                                     homed_ && zero_verified_};
+                                     homed_ && zero_verified_,
+                                     0,
+                                     managed_run_.has_value()};
     next_job_request_ += kJobRequestBlock;
     total_lines_ = prepared_->program.lines.size();
     run_operation_ = controller_operation_->operation_id;
@@ -345,27 +430,36 @@ void MachineService::on_job_action(machine::JobAction action) {
                 session_.request_status(value.request);
             } else if constexpr (std::is_same_v<Action, machine::RealtimeCommand>) {
                 session_.send_realtime(value);
+            } else if constexpr (std::is_same_v<Action, machine::ProgramDrained>) {
+                begin_managed_finish(value.idle);
             } else {
-                job_saving_ = true;
-                const auto queued =
-                    writer_.try_append(std::move(value), [this](const io::WriteResult& failure) {
-                        job_saving_ = false;
-                        if (job_) {
-                            if (failure) {
-                                start_evidence_rejected_ = false;
-                            }
-                            job_->on_saved(failure, Clock::now());
-                            update_job();
-                        }
-                    });
-                if (!queued && job_) {
-                    job_saving_ = false;
-                    start_evidence_rejected_ = false;
-                    job_->on_saved(core::Failure{"job journal is busy", {}}, Clock::now());
-                }
+                save_job_record(std::move(value));
             }
         },
         action);
+}
+
+void MachineService::save_job_record(core::JobRecord record) {
+    if (managed_run_) {
+        record.managed = managed_run_;
+    }
+    job_saving_ = true;
+    const auto queued =
+        writer_.try_append(std::move(record), [this](const io::WriteResult& failure) {
+            job_saving_ = false;
+            if (job_) {
+                if (failure) {
+                    start_evidence_rejected_ = false;
+                }
+                job_->on_saved(failure, Clock::now());
+                update_job();
+            }
+        });
+    if (!queued && job_) {
+        job_saving_ = false;
+        start_evidence_rejected_ = false;
+        job_->on_saved(core::Failure{"job journal is busy", {}}, Clock::now());
+    }
 }
 
 void MachineService::update_job() {
@@ -403,7 +497,8 @@ void MachineService::update_job() {
     recovery_offset_.reset();
     const auto& result_operation =
         job_result_operation_.empty() ? run_operation_ : job_result_operation_;
-    finish(result_operation, job_outcome(current.state), current.reason);
+    finish(result_operation, job_outcome(current.state), current.reason, managed_result());
+    clear_managed_run();
     job_.reset();
     job_soft_resume_.reset();
     run_operation_.clear();
@@ -411,10 +506,16 @@ void MachineService::update_job() {
 }
 
 Json MachineService::job_control(const Request& request, ClientId client) {
+    const auto command = request.spec->command;
+    if (command == Command::hold && managed_motion_ && managed_motion_->entering) {
+        return stop_before_run(request, client);
+    }
     if (!job_ || !accepts_job_control(request.spec->command, job_->snapshot().state)) {
         return response("rejected", "job state does not permit this control");
     }
-    const auto command = request.spec->command;
+    if (command == Command::resume && managed_finish_cancelled_) {
+        return response("rejected", "an interrupted managed finish requires stop or abort");
+    }
     if (command == Command::resume && (!power_allows_motion() || job_saving_ ||
                                        link_ != machine::SessionState::ready || !fresh_status())) {
         return response("rejected", "resume requires a fresh hold and a saved journal record");
@@ -429,6 +530,13 @@ Json MachineService::job_control(const Request& request, ClientId client) {
     control_operation_ = result.at("operation_id").get<std::string>();
     job_control_ = command;
     const auto now = Clock::now();
+    if (job_->snapshot().state == JobState::finishing) {
+        managed_finish_cancelled_ = true;
+        cancel_managed_motion();
+        if (command != Command::abort) {
+            session_.send_realtime(machine::RealtimeCommand::jog_cancel);
+        }
+    }
     switch (command) {
         case Command::hold:
             job_->hold(now);

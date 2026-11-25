@@ -50,6 +50,41 @@ operation stays uncertain across reconnect and is never resent.
 
 The observed `GD32 V2.1.20220827:` build reports a bare `M` in the program-flow slot, for example `[GC:G0 G54 G17 G21 G90 G94 M5 M M9 T0 F0 S0]`. For that exact build, modal readback accepts the single interior `M5 M M9` shape as the OEM omitted program-flow number. It requires those to be the report's only three `M` letters, preserving explicit spindle-off evidence and rejecting additional, competing, or compound M-words. Other report words still use the normal supported-mode checks. Other firmware and other bare-word shapes remain unsupported. This compatibility rule applies only to controller readback; program input stays strict. It does not establish home, work zero, position, or a completed checkpoint boundary.
 
+## Z probe
+
+The GRBL 1.1 path checks a fresh correlated Idle report. The probe input
+appears as `P` in the `Pn` field when asserted. Sender issues a spindle-off
+metric incremental `G38.2` with explicit downward travel and feed. It accepts
+a single successful `[PRB:x,y,z:1]` paired with that probe's acknowledgment in
+the same session. The historical `PRB` field returned by `$#` supplies no
+evidence for this command. An asserted input, a failed trigger, a malformed
+or duplicate report, or unusable position cannot establish a work reference.
+
+The trigger is reported in machine coordinates and normalized using verified
+controller report units. The effective work Z offset is trigger machine Z
+minus the requested plate height. The settled tool can be below the trigger
+point. Sender derives the `G10 L20 P0 Z` value from the settled machine
+position and the trigger-based offset, then reads back the offset and
+position in fresh correlated Idle reports. X and Y must agree with the
+existing offset. After verification the parser is left in G21/G90/G94/G0
+with the spindle off. The manual `zero z` workflow uses the active work
+system and readback without issuing a probe.
+
+## Managed positioning
+
+Managed runs use individually acknowledged, absolute machine-coordinate
+`$J=G21 G90 G53` moves. Each move has an explicit feed and uses a fresh, correlated
+Idle position and the verified G54 offset. GRBL jogging preserves the
+program's modal state. Sender confirms the machine target after each move
+and checks the starting modal state again before streaming. A completed
+program drains to correlated Idle before Sender issues M5. Sender uses the
+subsequent position and offset readback to admit finish movement. A final correlated read verifies the raised work X0 Y0 position
+with the same offset. GRBL realtime cancellation, hold, and reset remain
+available when motion is interrupted.
+
+See the [GRBL jogging protocol](https://github.com/gnea/grbl/blob/master/doc/markdown/jogging.md)
+and [probe reporting implementation](https://github.com/gnea/grbl/blob/master/grbl/report.c).
+
 ## Program lines and realtime control
 
 - Accept an ASCII program line without a terminator, subject to the session's line limit (79 bytes before LF in the service). Reserve its encoded bytes with a trailing LF. System commands and realtime bytes use separate paths. The caller can offer a line again after backpressure. A line reported uncertain must never be offered as an automatic retry.

@@ -22,6 +22,7 @@ struct JobStart {
     bool operator_requested = false;
     bool setup_verified = false;
     std::size_t replay_prefix = 0;
+    bool managed_finish = false;
 };
 
 struct SendJobLine {
@@ -33,7 +34,12 @@ struct ObserveJob {
     StatusRequestId request;
 };
 
-using JobAction = std::variant<SendJobLine, ObserveJob, RealtimeCommand, core::JobRecord>;
+struct ProgramDrained {
+    StatusObservation idle;
+};
+
+using JobAction =
+    std::variant<SendJobLine, ObserveJob, RealtimeCommand, ProgramDrained, core::JobRecord>;
 
 // Drive the job from one executor. Deliver controller and journal callbacks serially.
 class Job {
@@ -47,6 +53,8 @@ class Job {
     void on_controller(const SessionEvent& event, Clock::time_point now);
     void on_saved(const std::optional<core::Failure>& failure, Clock::time_point now);
     void interrupt_power(Clock::time_point now);
+    void complete_managed_finish(core::PositionFrames position);
+    void fail_managed_finish(std::string reason);
     void hold(Clock::time_point now);
     void resume(Clock::time_point now);
     void stop(Clock::time_point now);
@@ -101,6 +109,7 @@ class Job {
     core::JobState observation_for_ = core::JobState::running;
     bool started_ = false;
     bool setup_verified_ = false;
+    bool managed_finish_ = false;
     bool backpressure_ = false;
     bool abort_requested_ = false;
     bool reset_observed_ = false;

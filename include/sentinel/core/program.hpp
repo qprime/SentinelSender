@@ -104,6 +104,41 @@ struct RecoverySettings {
     std::optional<double> spindle_off_min_z_mm = std::nullopt;
 };
 
+struct ManagedRunSettings {
+    static constexpr double kDefaultRetractMm = 10;
+    static constexpr double kDefaultTraverseMmPerMin = 300;
+    static constexpr double kDefaultApproachMmPerMin = 60;
+
+    double retract_z_mm = kDefaultRetractMm;
+    double traverse_feed_mm_per_min = kDefaultTraverseMmPerMin;
+    double approach_feed_mm_per_min = kDefaultApproachMmPerMin;
+};
+
+enum class ManagedRunKind : std::uint8_t { marker, carve };
+
+struct ManagedRunOptions {
+    ManagedRunKind kind = ManagedRunKind::marker;
+    Coordinates entry_work;
+    ManagedRunSettings settings;
+};
+
+enum class ClearanceMoveKind : std::uint8_t { raise, traverse, approach };
+
+struct ClearanceMoveEvidence {
+    ClearanceMoveKind kind = ClearanceMoveKind::raise;
+    Coordinates target_machine;
+    double feed_mm_per_min = 0;
+    std::optional<Coordinates> confirmed_machine = std::nullopt;
+};
+
+struct ManagedRunEvidence {
+    ManagedRunOptions options;
+    Coordinates work_offset;
+    Coordinates program_end_machine;
+    std::vector<ClearanceMoveEvidence> entry;
+    std::vector<ClearanceMoveEvidence> finish;
+};
+
 struct MachineProfile {
     std::string id;
     std::string name;
@@ -113,6 +148,7 @@ struct MachineProfile {
     std::optional<Envelope> envelope;
     bool envelope_verified = false;
     std::optional<RecoverySettings> recovery = std::nullopt;
+    ManagedRunSettings managed_run{};
 };
 
 struct JobSettings {
@@ -144,6 +180,7 @@ enum class JobState : std::uint8_t {
     resuming,
     stopping,
     power_interrupting,
+    finishing,
     finalizing,
     completed,
     stopped,
@@ -174,6 +211,7 @@ struct JobRecord {
     ModalState modes;
     bool resume_eligible = false;
     bool terminal = false;
+    std::optional<ManagedRunEvidence> managed = std::nullopt;
 };
 
 [[nodiscard]] std::string_view job_status(JobState state);

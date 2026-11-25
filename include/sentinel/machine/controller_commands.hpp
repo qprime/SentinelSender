@@ -24,6 +24,15 @@ struct Jog {
 struct WorkZero {
     Axis axis = Axis::all;
 };
+struct ProbeZ {
+    double travel_mm;
+    double feed_mm_per_min;
+};
+struct SetProbeOffset {
+    double settled_work_z_mm;
+};
+struct LeaveProbeMode {};
+struct SpindleOff {};
 struct ReadModes {};
 struct ReadToolLength {};
 struct ReadSettings {
@@ -42,6 +51,9 @@ struct RecoveryMove {
     core::Coordinates target;
     double feed_mm_per_min = 0;
 };
+struct ClearanceJog {
+    RecoveryMove move;
+};
 struct RecoverySpindle {
     core::Spindle direction = core::Spindle::off;
     double rpm = 0;
@@ -50,10 +62,12 @@ struct RestoreProgramModes {
     core::ModalState modes;
 };
 using ControllerCommand =
-    std::variant<Home, Unlock, Jog, WorkZero, ReadModes, ReadToolLength, ReadSettings, WriteSetting,
-                 RecoveryContext, RecoveryMove, RecoverySpindle, RestoreProgramModes>;
+    std::variant<Home, Unlock, Jog, WorkZero, ProbeZ, SetProbeOffset, LeaveProbeMode, SpindleOff,
+                 ReadModes, ReadToolLength, ReadSettings, WriteSetting, RecoveryContext,
+                 RecoveryMove, ClearanceJog, RecoverySpindle, RestoreProgramModes>;
 
 [[nodiscard]] std::optional<std::string> encode_command(const ControllerCommand& command);
+[[nodiscard]] bool requires_idle_proof(const ControllerCommand& command);
 [[nodiscard]] bool controller_allows(const ControllerCommand& command, ControllerState state);
 struct ModalReport {
     std::string_view words;

@@ -103,6 +103,12 @@ bool JournalWorker::try_approve_spindle(std::string operation_id, WriteHandler h
                           std::move(handler));
 }
 
+bool JournalWorker::try_record_managed_plan(core::ManagedRunEvidence plan, WriteHandler handler) {
+    return state_->submit(
+        [plan = std::move(plan)](Journal& journal) { return journal.record_managed_plan(plan); },
+        std::move(handler));
+}
+
 bool JournalWorker::try_append(core::JobRecord record, WriteHandler handler) {
     return state_->submit(
         [record = std::move(record)](Journal& journal) { return journal.append(record); },

@@ -88,6 +88,10 @@ void MachineService::shutdown() {
     finish_settings(Outcome::unavailable, "service shut down during controller settings read");
     interrupt_settings_write(Outcome::unavailable, "service shut down during settings write");
     fail_recovery("service shut down during recovery");
+    fail_probe(Outcome::interrupted, "service shut down during Z probe");
+    if (managed_motion_ && !managed_motion_->entering) {
+        fail_managed_motion("service shut down during managed finish");
+    }
     if (job_ && !terminal(job_->snapshot().state)) {
         if (power_status_.blocks_motion) {
             job_->interrupt_power(Clock::now());
@@ -115,22 +119,7 @@ void MachineService::tick() {
         job_->tick(now);
         update_job();
     }
-    if (controller_operation_ && now >= controller_operation_->deadline) {
-        if (controller_operation_->command == Command::jog &&
-            controller_operation_->phase != Phase::cancelling) {
-            cancel_jog();
-        } else if (controller_operation_->command == Command::run) {
-            fail_prepared(
-                "run requires fresh Idle position, modal state, and work offset evidence");
-        } else {
-            needs_reset_ = true;
-            if (controller_operation_->command == Command::home) {
-                session_.send_realtime(machine::RealtimeCommand::hold);
-            }
-            complete_controller(Outcome::uncertain,
-                                "controller did not confirm the command before its deadline");
-        }
-    }
+    check_motion_deadlines(now);
     const bool link_down = link_ == SessionState::faulted || link_ == SessionState::disconnected;
     if (link_down && !shutting_down_ && now >= next_reconnect_) {
         next_reconnect_ = now + kReconnect;
@@ -160,6 +149,34 @@ void MachineService::tick() {
             tick();
         }
     });
+}
+
+void MachineService::check_motion_deadlines(Clock::time_point now) {
+    if (pending_entry_abort_ && now >= pending_entry_abort_->deadline) {
+        settle_entry_abort(Outcome::uncertain, "controller reset was not confirmed");
+    }
+    if (managed_motion_ && now >= managed_motion_->deadline) {
+        fail_managed_motion("controller did not confirm the managed move before its deadline");
+    }
+    if (controller_operation_ && now >= controller_operation_->deadline) {
+        if (probe_) {
+            fail_probe(Outcome::uncertain,
+                       "controller did not confirm the Z probe or offset before its deadline");
+        } else if (controller_operation_->command == Command::jog &&
+                   controller_operation_->phase != Phase::cancelling) {
+            cancel_jog();
+        } else if (controller_operation_->command == Command::run) {
+            fail_prepared(
+                "run requires fresh Idle position, modal state, and work offset evidence");
+        } else {
+            needs_reset_ = true;
+            if (controller_operation_->command == Command::home) {
+                session_.send_realtime(machine::RealtimeCommand::hold);
+            }
+            complete_controller(Outcome::uncertain,
+                                "controller did not confirm the command before its deadline");
+        }
+    }
 }
 
 std::string MachineService::request(ClientId client, std::string_view text) {
@@ -241,7 +258,7 @@ Json MachineService::perform(const Request& request, ClientId client) {
         default:
             break;
     }
-    const bool active = job_ || recovery_.active() || controller_operation_;
+    const bool active = job_ || recovery_.active() || controller_operation_ || pending_entry_abort_;
     if (command == Command::home && active) {
         return admission_error(command, kMachineBusy);
     }
@@ -289,12 +306,17 @@ Json MachineService::perform(const Request& request, ClientId client) {
             return run(request, client);
         case Command::jog:
             return jog(request, client);
+        case Command::probe_z:
+            return probe_z(request, client);
         default:
             return manual(request, client);
     }
 }
 
 Json MachineService::stop_or_abort(const Request& request, ClientId client) {
+    if (pending_entry_abort_) {
+        return response("unavailable", "controller reset is already pending");
+    }
     if (const auto recovery = recovery_.run()) {
         if (request.spec->command == Command::abort) {
             fail_recovery("operator aborted checkpoint recovery");
@@ -565,6 +587,8 @@ void MachineService::on_event(const machine::SessionEvent& event) {
                 core::normalize_coordinates({0, 0, observed->reported_offset, {}}, *report_units_)
                     .z_mm;
         }
+    } else if (const auto* probe = std::get_if<machine::ProbeObservation>(&event)) {
+        on_probe_report(*probe);
     } else if (const auto* capability = std::get_if<machine::CapabilityObservation>(&event)) {
         capabilities_ = capability->capabilities;
     }
@@ -593,11 +617,16 @@ void MachineService::on_status(const machine::StatusObservation& status) {
         alarm_.reset();
     }
     if (controller_operation_) {
-        if (controller_operation_->command == Command::run) {
+        if (probe_) {
+            observe_probe(status);
+        } else if (controller_operation_->command == Command::run) {
             observe_run_start(*controller_operation_, status);
         } else if (status.request && status.request->value >= controller_operation_->proof_after) {
             consider_controller_result(status);
         }
+    }
+    if (managed_motion_) {
+        observe_managed_motion(status);
     }
     if (recovery_.active()) {
         apply_recovery(recovery_.status(status, recovery_evidence(Clock::now())));
@@ -616,12 +645,24 @@ void MachineService::on_link(const machine::SessionChange& change) {
         request_controller_settings(Clock::now());
         return;
     }
+    if (pending_entry_abort_) {
+        if (change.epoch == pending_entry_abort_->epoch &&
+            change.reason == machine::SessionReason::controller_reset) {
+            needs_reset_ = false;
+            settle_entry_abort(Outcome::completed, "controller restart observed");
+        } else {
+            settle_entry_abort(Outcome::uncertain, "controller restart could not be confirmed");
+        }
+    }
     if (recovery_reset_requested_ && change.reason == machine::SessionReason::controller_reset) {
         needs_reset_ = false;
     }
     recovery_reset_requested_ = false;
     invalidate_reference();
     fail_recovery("controller connection changed during recovery");
+    if (managed_motion_ && !managed_motion_->entering) {
+        fail_managed_motion("controller connection changed during managed finish");
+    }
     status_.reset();
     poll_.reset();
     clear_controller_settings();
@@ -635,6 +676,9 @@ void MachineService::on_link(const machine::SessionChange& change) {
     interrupt_settings_write(
         Outcome::unavailable,
         reason.empty() ? "controller session changed during settings write" : std::string{reason});
+    if (probe_) {
+        fail_probe(Outcome::uncertain, "controller connection changed during Z probe");
+    }
     if (!controller_operation_) {
         return;
     }
@@ -802,7 +846,11 @@ void MachineService::on_notice(const machine::SessionNotice& notice) {
     if (poll_ && notice.request && poll_->value == notice.request->value) {
         poll_.reset();
         if (notice.reason == machine::SessionReason::status_timeout) {
-            if (recovery_.active()) {
+            if (managed_motion_) {
+                fail_managed_motion("controller stopped returning managed motion observations");
+            } else if (probe_) {
+                fail_probe(Outcome::uncertain, "controller stopped returning Z probe observations");
+            } else if (recovery_.active()) {
                 fail_recovery("controller stopped returning correlated status during recovery");
             } else if (controller_operation_ && controller_operation_->command == Command::run) {
                 fail_prepared("controller stopped returning fresh correlated position evidence");
@@ -817,7 +865,12 @@ void MachineService::on_alarm(const machine::Alarm& alarm) {
     alarm_ = alarm.code;
     invalidate_reference();
     fail_recovery("controller alarm " + std::to_string(alarm.code));
-    if (controller_operation_ && controller_operation_->command == Command::run) {
+    if (managed_motion_ && !managed_motion_->entering) {
+        fail_managed_motion("controller alarm during managed finish");
+    }
+    if (probe_) {
+        fail_probe(Outcome::interrupted, "controller alarm " + std::to_string(alarm.code));
+    } else if (controller_operation_ && controller_operation_->command == Command::run) {
         fail_prepared("controller alarm " + std::to_string(alarm.code) +
                       " invalidated run evidence");
     } else if (controller_operation_ && controller_operation_->phase != Phase::resetting) {
