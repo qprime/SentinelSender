@@ -243,6 +243,8 @@ Json MachineService::abort_controller(const Request& request, ClientId client) {
         controller_operation_->deadline = Clock::now() + kCancelDeadline;
     }
     invalidate_reference();
+    finish_settings(Outcome::unavailable,
+                    "operator requested controller reset during settings read");
     session_.send_realtime(machine::RealtimeCommand::reset);
     return result;
 }
@@ -251,9 +253,8 @@ void MachineService::on_line(const machine::LineEvent& line) {
     if (recovery_.active()) {
         apply_recovery(recovery_.line(line, machine::StatusRequestId{next_status_}, Clock::now()));
     }
-    if (line.epoch == epoch_ && line.line == kSettingsLine && line.result != LineResult::queued &&
-        line.result != LineResult::transmitted) {
-        settings_pending_ = false;
+    if (line.epoch == epoch_ && line.line == kSettingsLine) {
+        on_settings_line(line);
         return;
     }
     if (!controller_operation_ || line.epoch != epoch_) {

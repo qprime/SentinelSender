@@ -2,6 +2,7 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <cmath>
 #include <csignal>
 #include <cstdlib>
 #include <fstream>
@@ -132,7 +133,10 @@ class TestController {
     struct Config {
         bool grblhal = false;
         bool homing_enabled = true;
+        bool gd32 = false;
     };
+
+    enum class SettingsReply : std::uint8_t { complete, incomplete, malformed, restart, silent };
 
     explicit TestController(Config config) : config_(config) {
         if (descriptor_ < 0) {
@@ -191,6 +195,15 @@ class TestController {
     void reject_next_program_block() { reject_program_block_ = true; }
     void change_offset_during_confirmation() { change_offset_on_modes_ = true; }
     void report_intermittent_offset() { intermittent_offset_ = true; }
+    void settings_reply(SettingsReply reply) { settings_reply_ = reply; }
+    void silence_next_reset() { silence_reset_ = true; }
+    void set_soft_limits(bool enabled) { soft_limits_ = enabled; }
+    void set_report_inches() { report_inches_ = true; }
+
+    [[nodiscard]] std::vector<std::string> command_trace() const {
+        const std::scoped_lock lock{trace_mutex_};
+        return command_trace_;
+    }
 
     struct WireLine {
         std::string text;
@@ -254,17 +267,24 @@ class TestController {
         }
         auto line = "<" + std::string(state_name());
         if (report_position_) {
-            line +=
-                "|MPos:" + std::to_string(x_) + ',' + std::to_string(y_) + ',' + std::to_string(z_);
+            constexpr double kMillimetersPerInch = 25.4;
+            const auto scale = report_inches_ ? kMillimetersPerInch : 1.0;
+            line += "|MPos:" + std::to_string(x_ / scale) + ',' + std::to_string(y_ / scale) + ',' +
+                    std::to_string(z_ / scale);
             if (!std::exchange(omit_next_offset_, false)) {
-                line += "|WCO:" + std::to_string(offset_x_.load()) + ',' +
-                        std::to_string(offset_y_.load()) + ',' + std::to_string(offset_z_.load());
+                line += "|WCO:" + std::to_string(offset_x_.load() / scale) + ',' +
+                        std::to_string(offset_y_.load() / scale) + ',' +
+                        std::to_string(offset_z_.load() / scale);
             }
         }
         reply(line + ">\r\n");
     }
 
     bool realtime(char byte) {
+        if (byte == '!' || byte == '~' || byte == '\x85' || byte == '\x18') {
+            const std::scoped_lock lock{trace_mutex_};
+            command_trace_.emplace_back(1, byte);
+        }
         switch (byte) {
             case '?':
                 if (suppress_status_ || home_reply_pending_) {
@@ -291,7 +311,9 @@ class TestController {
             case '\x18':
                 home_reply_pending_ = false;
                 state_ = State::idle;
-                reply("Grbl 1.1h ['$' for help]\r\n");
+                if (!silence_reset_.exchange(false)) {
+                    reply("Grbl 1.1h ['$' for help]\r\n");
+                }
                 return true;
             default:
                 return false;
@@ -333,9 +355,12 @@ class TestController {
     }
 
     void execute_line() {
-        if (!line_.starts_with('$')) {
+        {
             const std::scoped_lock lock{trace_mutex_};
-            program_trace_.push_back(line_);
+            command_trace_.push_back(line_);
+            if (!line_.starts_with('$')) {
+                program_trace_.push_back(line_);
+            }
         }
         if (!line_.starts_with('$') && reject_program_block_.exchange(false)) {
             reply("error:20\r\n");
@@ -345,12 +370,11 @@ class TestController {
             if (config_.grblhal) {
                 reply("[FIRMWARE:grblHAL]\r\n");
             }
-            reply("[VER:1.1h.20190825:]\r\n[OPT:V,15,128]\r\n");
+            reply(config_.gd32 ? "[VER:GD32 V2.1.20220827:]\r\n" : "[VER:1.1h.20190825:]\r\n");
+            reply("[OPT:V,15,128]\r\n");
         } else if (line_ == "$$") {
-            reply("$12=0.002\r\n$13=0 (report inches,bool)\r\n");
-            reply(config_.homing_enabled ? "$22=1 (home cycle,bool)\r\n"
-                                         : "$22=0 (home cycle,bool)\r\n");
-            reply("$100=100.000 (x steps/mm)\r\n$101=100.000\r\n$102=100.000\r\n");
+            read_settings();
+            return;
         } else if (line_ == "$G") {
             ++mode_reads_;
             omit_next_offset_ = intermittent_offset_;
@@ -383,6 +407,41 @@ class TestController {
         } else if (!line_.starts_with("G10L20P0") && !recovery_command()) {
             reply("error:20\r\n");
             return;
+        }
+        reply("ok\r\n");
+    }
+
+    void read_settings() {
+        const auto mode = settings_reply_.exchange(SettingsReply::complete);
+        reply("$0=10\r\n$1=25\r\n$2=0\r\n$3=0\r\n$4=0\r\n$5=0\r\n$6=0\r\n");
+        if (mode == SettingsReply::restart) {
+            reply("Grbl 1.1h ['$' for help]\r\n");
+            return;
+        }
+        if (mode == SettingsReply::silent) {
+            return;
+        }
+        reply("$10=1\r\n$11=0.010\r\n$12=0.002\r\n");
+        reply(report_inches_ ? "$13=1 (report inches,bool)\r\n" : "$13=0 (report inches,bool)\r\n");
+        reply(soft_limits_ ? "$20=1\r\n" : "$20=0\r\n");
+        reply("$21=1\r\n");
+        reply(config_.homing_enabled ? "$22=1 (home cycle,bool)\r\n"
+                                     : "$22=0 (home cycle,bool)\r\n");
+        reply(
+            "$23=3\r\n$24=25.000\r\n$25=500.000\r\n$26=250\r\n$27=2.000\r\n"
+            "$30=10000\r\n$31=0\r\n$32=0\r\n"
+            "$100=100.000 (x steps/mm)\r\n$101=100.000\r\n$102=100.000\r\n"
+            "$110=1500.000\r\n$111=1500.000\r\n$112=500.000\r\n"
+            "$120=10.000\r\n$121=10.000\r\n$122=10.000\r\n"
+            "$130=400.000\r\n$131=400.000\r\n");
+        if (mode != SettingsReply::incomplete) {
+            reply("$132=80.000\r\n");
+        }
+        if (config_.gd32) {
+            reply(
+                "$103=123.450 (a steps/mm)\r\n$113=1500.000\r\n"
+                "$123=10.000\r\n$133=360.000\r\n");
+            reply(mode == SettingsReply::malformed ? "$700=\r\n" : "$700=42 (OEM setting)\r\n");
         }
         reply("ok\r\n");
     }
@@ -449,7 +508,12 @@ class TestController {
     bool home_reply_pending_ = false;
     mutable std::mutex trace_mutex_;
     std::vector<WireLine> trace_;
+    std::vector<std::string> command_trace_;
     std::vector<std::string> program_trace_;
+    std::atomic<SettingsReply> settings_reply_{SettingsReply::complete};
+    std::atomic_bool soft_limits_{false};
+    std::atomic_bool report_inches_{false};
+    std::atomic_bool silence_reset_{false};
     std::atomic_uint program_lines_{0};
     std::atomic_uint cancellations_{0};
     std::atomic_uint homes_{0};
@@ -484,8 +548,8 @@ Json request(io::LocalClient& connection, std::string_view name, Json args = Jso
 }
 
 template <typename Probe>
-void eventually(Probe probe) {
-    const auto deadline = Clock::now() + kWait;
+void eventually(Probe probe, Clock::duration timeout = kWait) {
+    const auto deadline = Clock::now() + timeout;
     while (Clock::now() < deadline) {
         if (probe()) {
             return;
@@ -495,15 +559,19 @@ void eventually(Probe probe) {
     FAIL("condition did not become true before the process test deadline");
 }
 
-Json wait_operation(io::LocalClient& connection, const Json& operation) {
+Json wait_operation(io::LocalClient& connection, const Json& operation,
+                    Clock::duration timeout = kWait) {
     if (operation.value("outcome", "") != "accepted") {
         return operation;
     }
     Json out;
-    eventually([&] {
-        out = request(connection, "operation", {{"operation_id", operation.at("operation_id")}});
-        return out.value("outcome", "") != "accepted";
-    });
+    eventually(
+        [&] {
+            out =
+                request(connection, "operation", {{"operation_id", operation.at("operation_id")}});
+            return out.value("outcome", "") != "accepted";
+        },
+        timeout);
     return out;
 }
 
@@ -646,6 +714,217 @@ void check_single_program_completed(const Fixture& rig, const Json& result) {
     CHECK(result.at("state_after").at("job").at("progress").at("completed") == 1);
     CHECK(rig.controller->program_lines() == 1);
     CHECK(rig.controller->homes() == 1);
+}
+
+void check_genmitsu_settings(const Json& details, const Json& discovered_state) {
+    CHECK(details.at("machine_id") == "test");
+    CHECK(details.at("epoch") == discovered_state.at("epoch"));
+    const auto& settings = details.at("settings");
+    constexpr std::size_t kReportedSettings = 39;
+    CHECK(settings.size() == kReportedSettings);
+    const Json expected = {{"20", "0"},         {"21", "1"},       {"103", "123.450"},
+                           {"113", "1500.000"}, {"123", "10.000"}, {"130", "400.000"},
+                           {"131", "400.000"},  {"132", "80.000"}, {"133", "360.000"},
+                           {"700", "42"}};
+    Json sample = Json::object();
+    for (const auto& [key, value] : expected.items()) {
+        sample[key] = settings.at(key);
+    }
+    CHECK(sample == expected);
+}
+
+void check_settings_failure(const Json& result, std::string_view outcome, std::string_view reason) {
+    CHECK(result.at("outcome") == outcome);
+    CHECK(result.at("reason") == reason);
+    CHECK_FALSE(result.contains("details"));
+}
+
+TEST_CASE("CLI and socket settings read the full controller report each time", "[settings]") {
+    const Fixture rig{Fixture::MachineConfig{.text = {}, .controller = {.gd32 = true}}};
+    auto observer = rig.client();
+    const auto discovery = request(*observer, "discover");
+    const auto& commands = discovery.at("commands");
+    REQUIRE(std::ranges::any_of(commands, [](const Json& entry) {
+        return entry.at("command") == "settings" && entry.at("class") == "read" &&
+               entry.at("available") == true;
+    }));
+    auto expected_wire = rig.controller->command_trace();
+
+    const auto output = rig.cli({"settings"});
+    REQUIRE(output.status == 0);
+    const auto first = Json::parse(output.output);
+    const auto& details = first.at("details");
+    check_genmitsu_settings(details, discovery.at("state"));
+
+    rig.controller->set_soft_limits(true);
+    const auto submitted = request(*observer, "settings", Json::object(), "fresh-settings");
+    REQUIRE(submitted.at("outcome") == "accepted");
+    const auto second = wait_operation(*observer, submitted);
+    CHECK(second.at("service_id") == discovery.at("service_id"));
+    auto expected = details;
+    expected.at("settings").at("20") = "1";
+    CHECK(second.at("details") == expected);
+    expected_wire.insert(expected_wire.end(), {"$$", "$$"});
+    CHECK(rig.controller->command_trace() == expected_wire);
+}
+
+TEST_CASE("Settings readback refreshes units and invalidates old motion evidence", "[settings]") {
+    const Fixture rig;
+    auto observer = rig.client();
+    home(*observer);
+    CHECK(request(*observer, "status").at("state").at("machine_reference") == true);
+
+    rig.controller->set_report_inches();
+    const auto result =
+        wait_operation(*observer, request(*observer, "settings", Json::object(), "inch-settings"));
+    REQUIRE(result.at("outcome") == "completed");
+    CHECK(result.at("details").at("settings").at("13") == "1");
+    const auto& state = result.at("state_after");
+    CHECK((state.at("machine_reference") == false && state.at("controller").is_null() &&
+           state.at("report_units") == "inch"));
+    eventually([&] {
+        const auto position = request(*observer, "status").at("state").at("position").at("machine");
+        if (position.is_null()) {
+            return false;
+        }
+        constexpr double kPositionToleranceMm = 0.001;
+        return std::abs(position.at("z_mm").get<double>() - kHomeZ) < kPositionToleranceMm;
+    });
+
+    const auto run =
+        request(*observer, "run", {{"file", rig.program.string()}}, "requires-new-reference");
+    CHECK(wait_operation(*observer, run).at("outcome") != "completed");
+    CHECK(rig.controller->program_lines() == 0);
+}
+
+TEST_CASE("An incomplete settings read invalidates contradicted unit evidence", "[settings]") {
+    const Fixture rig;
+    auto observer = rig.client();
+    home(*observer);
+    rig.controller->set_report_inches();
+    rig.controller->settings_reply(TestController::SettingsReply::incomplete);
+
+    const auto result = wait_operation(
+        *observer, request(*observer, "settings", Json::object(), "incomplete-inch-settings"));
+    check_settings_failure(result, "failed",
+                           "controller settings report is incomplete or malformed");
+    const auto& state = result.at("state_after");
+    CHECK((state.at("machine_reference") == false && state.at("report_units").is_null()));
+    eventually([&] {
+        const auto current = request(*observer, "status").at("state");
+        return current.at("report_units") == "inch" && current.at("machine_reference") == false;
+    });
+}
+
+TEST_CASE("A settings request leaves a busy controller's active home in control", "[settings]") {
+    const Fixture rig;
+    rig.controller->silence_next_home();
+    auto observer = rig.client();
+    const auto accepted = request(*observer, "home", Json::object(), "busy-home");
+    REQUIRE(accepted.at("outcome") == "accepted");
+    eventually([&] { return rig.controller->homes() == 1; });
+    const auto sent = rig.controller->command_trace();
+    const auto result = request(*observer, "settings", Json::object(), "busy-settings");
+    check_settings_failure(result, "rejected", "the machine is busy or shutting down");
+    CHECK(result.at("reason_code") == "busy");
+    CHECK(rig.controller->command_trace() == sent);
+    CHECK(request(*observer, "status").at("outcome") == "completed");
+    rig.controller->release_home();
+    CHECK(wait_operation(*observer, accepted).at("outcome") == "completed");
+}
+
+TEST_CASE("A grblHAL controller does not receive the GRBL settings query", "[settings]") {
+    const Fixture rig{Fixture::MachineConfig{.text = {}, .controller = {.grblhal = true}}};
+    const auto sent = rig.controller->command_trace();
+    const auto output = rig.cli({"settings"});
+    REQUIRE(output.status == 1);
+    const auto result = Json::parse(output.output);
+    check_settings_failure(result, "unavailable", "controller settings require GRBL 1.1");
+    CHECK(result.at("reason_code") == "unsupported_controller");
+    CHECK(rig.controller->command_trace() == sent);
+}
+
+TEST_CASE("Incomplete or malformed settings never publish a partial report", "[settings]") {
+    const Fixture rig{Fixture::MachineConfig{.text = {}, .controller = {.gd32 = true}}};
+    auto observer = rig.client();
+    auto reply = TestController::SettingsReply::incomplete;
+    SECTION("A standard setting is missing") {}
+    SECTION("A vendor record is malformed") { reply = TestController::SettingsReply::malformed; }
+    rig.controller->settings_reply(reply);
+    const auto result = wait_operation(
+        *observer, request(*observer, "settings", Json::object(), "incomplete-settings"));
+    check_settings_failure(result, "failed",
+                           "controller settings report is incomplete or malformed");
+    CHECK(request(*observer, "status").at("outcome") == "completed");
+
+    home(*observer);
+    rig.controller->release_job();
+    const auto run =
+        request(*observer, "run", {{"file", rig.program.string()}}, "run-after-settings");
+    check_single_program_completed(rig, wait_operation(*observer, run));
+}
+
+TEST_CASE("Interrupted settings reads recover on the same controller connection", "[settings]") {
+    Fixture rig{Fixture::MachineConfig{.text = {}, .controller = {.gd32 = true}}};
+    auto observer = rig.client();
+    const auto before = request(*observer, "status");
+    const auto epoch = before.at("state").at("epoch");
+    auto reply = TestController::SettingsReply::restart;
+    std::string_view reason = "controller restarted";
+    SECTION("The board restarts mid-report") {}
+    SECTION("The board stops sending the report without a paired acknowledgment") {
+        reply = TestController::SettingsReply::silent;
+        reason = "command response timeout";
+    }
+    rig.controller->settings_reply(reply);
+    const auto result = wait_operation(
+        *observer, request(*observer, "settings", Json::object(), "interrupted-settings"),
+        machine::SessionOptions::kDefaultReplyTimeout + kWait);
+    check_settings_failure(result, "unavailable", reason);
+    CHECK(result.at("state_after").at("controller").is_null());
+    const auto disconnected = request(*observer, "settings", Json::object(), "offline-settings");
+    CHECK(disconnected.at("outcome") == "unavailable");
+    CHECK(disconnected.at("reason_code") == "controller_unavailable");
+
+    eventually([&] {
+        const auto state = request(*observer, "status").at("state");
+        return state.at("connection") == "ready" && state.at("report_units") == "mm" &&
+               state.at("epoch") > epoch;
+    });
+    rig.controller->set_soft_limits(true);
+    const auto usable = wait_operation(
+        *observer, request(*observer, "settings", Json::object(), "reconnected-settings"));
+    REQUIRE(usable.at("outcome") == "completed");
+    CHECK(usable.at("service_id") == before.at("service_id"));
+    CHECK((usable.at("details").at("epoch") > epoch &&
+           usable.at("details").at("settings").at("20") == "1"));
+    home(*observer);
+    rig.controller->release_job();
+    const auto run =
+        request(*observer, "run", {{"file", rig.program.string()}}, "run-after-reconnect");
+    check_single_program_completed(rig, wait_operation(*observer, run));
+}
+
+TEST_CASE("Abort settles an alarmed settings read even without a reset reply", "[settings]") {
+    const Fixture rig;
+    auto observer = rig.client();
+    rig.controller->alarm();
+    eventually([&] {
+        const auto state = request(*observer, "status").at("state");
+        return state.at("connection") == "suspended" &&
+               state.at("controller").at("state") == "Alarm";
+    });
+    rig.controller->settings_reply(TestController::SettingsReply::silent);
+    const auto before = rig.controller->command_trace().size();
+    const auto settings = request(*observer, "settings", Json::object(), "alarmed-settings");
+    REQUIRE(settings.at("outcome") == "accepted");
+    eventually([&] { return rig.controller->command_trace().size() == before + 1; });
+    rig.controller->silence_next_reset();
+    const auto abort = request(*observer, "abort", Json::object(), "abort-settings");
+    REQUIRE(abort.at("outcome") == "accepted");
+    const auto result = wait_operation(*observer, settings);
+    check_settings_failure(result, "unavailable",
+                           "operator requested controller reset during settings read");
 }
 
 TEST_CASE("Two CLI clients share one service, deduplicate a run and observe durable completion") {

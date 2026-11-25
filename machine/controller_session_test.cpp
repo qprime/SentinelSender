@@ -225,6 +225,25 @@ TEST_CASE("Malformed settings leave reporting units and homing unknown") {
     }
 }
 
+TEST_CASE("A settings read without a paired reply expires without publishing a report",
+          "[settings]") {
+    SessionOptions options;
+    options.reply_timeout = kShortTimeout;
+    Harness rig(options);
+    rig.open();
+    const LineId line{1};
+    rig.session->submit_command(line, ReadSettings{.full_report = true});
+    rig.drain();
+    rig.feed("$20=0\r\n");
+    rig.wait_for(kWaitForTimeout);
+    CHECK(rig.last<SessionChange>().state == SessionState::faulted);
+    CHECK(rig.last<SessionChange>().reason == SessionReason::reply_timeout);
+    CHECK(rig.count(line, LineResult::uncertain) == 1);
+    CHECK(std::ranges::none_of(rig.events, [](const SessionEvent& event) {
+        return std::holds_alternative<SettingsObservation>(event);
+    }));
+}
+
 TEST_CASE("Homing settles prior status and polls only after its acknowledgment", "[homing]") {
     SessionOptions options;
     options.status_timeout = kShortTimeout;

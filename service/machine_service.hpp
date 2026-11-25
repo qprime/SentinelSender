@@ -119,7 +119,13 @@ class MachineService {
     void on_event(const machine::SessionEvent& event);
     void on_status(const machine::StatusObservation& status);
     void on_link(const machine::SessionChange& change);
+    [[nodiscard]] Json controller_settings(const Request& request, ClientId client);
     void request_controller_settings(Clock::time_point now);
+    void begin_settings_read(Clock::time_point now, bool full_report);
+    void on_settings(const machine::SettingsObservation& observed);
+    void clear_controller_settings();
+    void on_settings_line(const machine::LineEvent& line);
+    void finish_settings(Outcome outcome, std::string reason = {}, Json details = nullptr);
     void on_line(const machine::LineEvent& line);
     void on_notice(const machine::SessionNotice& notice);
     void on_alarm(const machine::Alarm& alarm);
@@ -241,6 +247,7 @@ class MachineService {
     std::string power_journal_error_;
     bool power_writing_ = false;
     std::string control_operation_;
+    std::string settings_operation_;
     Command job_control_ = Command::status;
     bool settings_pending_ = false;
     bool recovery_reset_requested_ = false;

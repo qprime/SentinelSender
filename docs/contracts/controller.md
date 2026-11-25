@@ -4,12 +4,28 @@ One controller session owns GRBL communication, framing, and flow control. The I
 
 ## Connection and status
 
-- The first transport uses USB serial at a configured baud rate (115200 by default), 8N1, with no hardware or software flow control. Choose the endpoint explicitly. The POSIX adapter requests exclusive access and clears hang-up-on-close. Session discovery sends realtime status (`?`), the read-only build query (`$I`), and a fresh status request. Once GRBL 1.1 is ready, the machine service queries settings with `$$` for reporting units and homing configuration. If an operation is still closing after a reconnect, Sender defers that query until cleanup finishes. Reporting-unit and homing booleans accept bare `$13=0`/`$13=1` and `$22=0`/`$22=1` replies, including the Genmitsu GD32 firmware’s optional ` (description)` suffix. Other values and malformed suffixes do not establish settings evidence. Homing uses settings read in the current controller epoch. The controller can report an alarm or unverified position while its protocol is reachable.
+- The first transport uses USB serial at a configured baud rate (115200 by default), 8N1, with no hardware or software flow control. Choose the endpoint explicitly. The POSIX adapter requests exclusive access, releases it on close, and clears hang-up-on-close. Session discovery sends realtime status (`?`), the read-only build query (`$I`), and a fresh status request. Once GRBL 1.1 is ready, the machine service queries settings with `$$` for reporting units and homing configuration. If an operation is still closing after a reconnect, Sender defers that query until cleanup finishes. Reporting-unit and homing booleans accept bare `$13=0`/`$13=1` and `$22=0`/`$22=1` replies, including the Genmitsu GD32 firmware’s optional ` (description)` suffix. Other values and malformed suffixes do not establish settings evidence. Homing uses settings read in the current controller epoch. The controller can report an alarm or unverified position while its protocol is reachable.
 - A GRBL homing cycle can remain silent until its command reply. Before transmitting `$H`, settle any outstanding status request. While homing awaits its paired reply, defer new status requests; realtime hold and reset remain available. After the reply, resume polling and require a new correlated Idle report with machine position to confirm homing. Cancel an unsent home on a status deadline or hold, including power interruption and shutdown. A genuine status timeout still leaves later reports uncorrelated for the rest of the epoch.
 - The session discovers GRBL 1.1, the Genmitsu GD32 build observed in the lab, and grblHAL through build information. It retains advertised options and buffer sizes. Unknown firmware only reaches the discovery path. AltMill Ethernet and controller-specific extensions can use a later transport or dialect implementation.
 - Frame at LF, stripping an optional CR. Preserve split and combined replies, and discard an oversized frame through its next delimiter. Acknowledgments, alarms, status, startup banners, and bracketed build information are distinct. Preserve raw status and its optional XYZ and A, work offset, hold substate, and buffer fields.
 - Position evidence is either observed or unknown. The session exposes coordinates in the controller's reported units. The job and service normalize positions using reporting settings and verify references with current controller evidence. A live USB connection or Idle report alone cannot establish physical readiness.
 - Permit one outstanding status request. A timed-out request makes later status observations uncorrelated for the rest of the epoch. grblHAL status is also exposed without assigning it to a specific request, since configurations can emit unsolicited reports. The caller receives the observation time, sequence, and epoch.
+
+## Controller settings readback
+
+The explicit `settings` command uses the session's `$$` line path. Sender
+separates status reports from setting records and returns the report only
+after the paired `ok` in the originating epoch. A full reply contains each
+standard GRBL 1.1 setting ID and all additional records sent by the board.
+An absent standard ID, a malformed record, or a repeated ID makes the report
+incomplete. A settings reply timeout retires the connection so subsequent
+commands use a newly discovered epoch. A complete reply refreshes the
+controller settings Sender uses for motion. Changes to position report
+units, homing enablement, XYZ steps per millimeter, or arc tolerance
+invalidate the previous position and reference evidence. If an incomplete
+reply contradicts a setting used for motion, Sender clears the previous
+evidence and repeats its setup read. The installed machine profile
+remains independent of the readback.
 
 ## Modal readback
 

@@ -86,6 +86,7 @@ void MachineService::start() {
 
 void MachineService::shutdown() {
     shutting_down_ = true;
+    finish_settings(Outcome::unavailable, "service shut down during controller settings read");
     fail_recovery("service shut down during recovery");
     if (job_ && !terminal(job_->snapshot().state)) {
         if (power_status_.blocks_motion) {
@@ -201,6 +202,8 @@ Json MachineService::perform(const Request& request, ClientId client) {
             result["state"] = snapshot();
             return result;
         }
+        case Command::settings:
+            return controller_settings(request, client);
         case Command::operation: {
             const auto requested_operation =
                 request.arguments.at("operation_id").get<std::string>();
@@ -309,7 +312,7 @@ Json MachineService::response(std::string_view outcome, std::string_view reason)
 
 Json MachineService::admission_error(Command command, const AdmissionError& error) const {
     auto result = response(error.outcome, error.reason);
-    if (command == Command::home) {
+    if (command == Command::home || command == Command::settings) {
         result["reason_code"] = error.reason_code;
     }
     return result;
@@ -531,12 +534,7 @@ void MachineService::on_event(const machine::SessionEvent& event) {
     } else if (const auto* alarm = std::get_if<machine::Alarm>(&event)) {
         on_alarm(*alarm);
     } else if (const auto* observed = std::get_if<machine::SettingsObservation>(&event)) {
-        if (observed->epoch == epoch_ && observed->line == kSettingsLine && settings_pending_) {
-            report_units_ = observed->report_units;
-            homing_enabled_ = observed->homing_enabled;
-            steps_per_mm_ = observed->steps_per_mm;
-            arc_tolerance_mm_ = observed->arc_tolerance_mm;
-        }
+        on_settings(*observed);
     } else if (const auto* observed = std::get_if<machine::ModesObservation>(&event)) {
         recovery_.modes(*observed);
         if (observed->epoch == epoch_ && controller_operation_ &&
@@ -595,8 +593,10 @@ void MachineService::on_link(const machine::SessionChange& change) {
     link_ = change.state;
     link_reason_ = change.reason;
     epoch_ = change.epoch;
-    if (change.state != SessionState::faulted && change.state != SessionState::disconnected &&
-        change.state != SessionState::probing) {
+    const bool session_changed = change.state == SessionState::faulted ||
+                                 change.state == SessionState::disconnected ||
+                                 change.state == SessionState::probing;
+    if (!session_changed) {
         request_controller_settings(Clock::now());
         return;
     }
@@ -608,13 +608,14 @@ void MachineService::on_link(const machine::SessionChange& change) {
     fail_recovery("controller connection changed during recovery");
     status_.reset();
     poll_.reset();
-    report_units_.reset();
-    steps_per_mm_ = {};
-    arc_tolerance_mm_.reset();
-    homing_enabled_.reset();
+    clear_controller_settings();
     settings_pending_ = false;
     next_settings_ = {};
     next_reconnect_ = Clock::now() + kReconnect;
+    const auto reason = link_reason(change.reason);
+    finish_settings(Outcome::unavailable, reason.empty()
+                                              ? "controller session changed during settings read"
+                                              : std::string{reason});
     if (!controller_operation_) {
         return;
     }
@@ -630,6 +631,36 @@ void MachineService::on_link(const machine::SessionChange& change) {
     }
 }
 
+Json MachineService::controller_settings(const Request& request, ClientId client) {
+    constexpr auto command = Command::settings;
+    if (shutting_down_ || job_ || controller_operation_ || recovery_.active() ||
+        settings_pending_) {
+        return admission_error(command, kMachineBusy);
+    }
+    const bool identified = link_ == SessionState::ready || link_ == SessionState::suspended;
+    if (profile_.controller != "grbl" ||
+        link_reason_ == machine::SessionReason::unsupported_firmware ||
+        (identified && capabilities_.dialect == ControllerDialect::grblhal)) {
+        return admission_error(command, {.outcome = "unavailable",
+                                         .reason = "controller settings require GRBL 1.1",
+                                         .reason_code = "unsupported_controller"});
+    }
+    if (!usable_controller() || !fresh_status()) {
+        return admission_error(command, {.outcome = "unavailable",
+                                         .reason = kControllerStatusRequired,
+                                         .reason_code = "controller_unavailable"});
+    }
+    if (!machine::controller_allows(machine::ReadSettings{}, status_->report.state)) {
+        return admission_error(command, {.outcome = "rejected",
+                                         .reason = "controller settings require Idle or Alarm",
+                                         .reason_code = "busy"});
+    }
+    auto result = accept(request, client);
+    settings_operation_ = result.at("operation_id").get<std::string>();
+    begin_settings_read(Clock::now(), true);
+    return result;
+}
+
 void MachineService::request_controller_settings(Clock::time_point now) {
     if (shutting_down_ || job_ || controller_operation_ || recovery_.active() ||
         settings_pending_ || (report_units_ && homing_enabled_) || now < next_settings_) {
@@ -639,9 +670,91 @@ void MachineService::request_controller_settings(Clock::time_point now) {
         !machine::controller_allows(machine::ReadSettings{}, status_->report.state)) {
         return;
     }
+    begin_settings_read(now, false);
+}
+
+void MachineService::begin_settings_read(Clock::time_point now, bool full_report) {
     settings_pending_ = true;
     next_settings_ = now + kSettingsRetry;
-    session_.submit_command(kSettingsLine, machine::ReadSettings{});
+    session_.submit_command(kSettingsLine, machine::ReadSettings{.full_report = full_report});
+}
+
+void MachineService::on_settings(const machine::SettingsObservation& observed) {
+    if (observed.epoch != epoch_ || observed.line != kSettingsLine || !settings_pending_ ||
+        shutting_down_ || (observed.full_report && settings_operation_.empty())) {
+        return;
+    }
+    if (observed.full_report) {
+        const bool complete = observed.report.has_value();
+        const auto agrees = [complete](const auto& known, const auto& readback) {
+            return (!complete && !readback) || known == readback;
+        };
+        const bool changed = !agrees(report_units_, observed.report_units) ||
+                             !agrees(homing_enabled_, observed.homing_enabled) ||
+                             !agrees(arc_tolerance_mm_, observed.arc_tolerance_mm) ||
+                             !std::ranges::equal(steps_per_mm_, observed.steps_per_mm, agrees);
+        if (changed) {
+            invalidate_reference();
+            status_.reset();
+            next_poll_ = Clock::now();
+        }
+        if (!complete) {
+            if (changed) {
+                clear_controller_settings();
+                next_settings_ = Clock::now();
+            }
+            finish_settings(Outcome::failed,
+                            "controller settings report is incomplete or malformed");
+            return;
+        }
+    }
+    report_units_ = observed.report_units;
+    homing_enabled_ = observed.homing_enabled;
+    steps_per_mm_ = observed.steps_per_mm;
+    arc_tolerance_mm_ = observed.arc_tolerance_mm;
+    if (!observed.report) {
+        return;
+    }
+    auto settings = Json::object();
+    for (const auto& [setting_id, value] : *observed.report) {
+        settings[std::to_string(setting_id)] = value;
+    }
+    finish_settings(Outcome::completed, {},
+                    {{"machine_id", profile_.id},
+                     {"epoch", observed.epoch},
+                     {"settings", std::move(settings)}});
+}
+
+void MachineService::clear_controller_settings() {
+    report_units_.reset();
+    steps_per_mm_ = {};
+    arc_tolerance_mm_.reset();
+    homing_enabled_.reset();
+}
+
+void MachineService::on_settings_line(const machine::LineEvent& line) {
+    using machine::LineResult;
+    if (line.result == LineResult::queued || line.result == LineResult::transmitted) {
+        return;
+    }
+    settings_pending_ = false;
+    if (line.result == LineResult::uncertain) {
+        // Link retirement supplies the timeout, reset, or transport failure reason.
+        return;
+    }
+    if (line.result == LineResult::rejected && line.controller_error) {
+        finish_settings(Outcome::failed, "controller rejected the settings query with error " +
+                                             std::to_string(*line.controller_error));
+    } else {
+        finish_settings(Outcome::unavailable, "controller settings query did not complete");
+    }
+}
+
+void MachineService::finish_settings(Outcome outcome, std::string reason, Json details) {
+    if (!settings_operation_.empty()) {
+        const auto operation = std::exchange(settings_operation_, std::string{});
+        finish(operation, outcome, std::move(reason), std::move(details));
+    }
 }
 
 void MachineService::on_notice(const machine::SessionNotice& notice) {

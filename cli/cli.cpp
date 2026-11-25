@@ -236,7 +236,7 @@ Json execute(const Options& options, const core::CommandSpec& spec, std::ostream
     }
     auto request = base_request(spec.name, request_arguments(spec.command, options.arguments));
     io::LocalClient connection(options.endpoint);
-    if (spec.kind != core::CommandClass::read || spec.command == Command::checkpoints) {
+    if (core::needs_request_id(spec)) {
         auto instance = options.service_id;
         if (instance.empty()) {
             const auto status = send(connection, base_request("status", Json::object()));

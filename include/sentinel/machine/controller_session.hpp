@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -113,6 +114,8 @@ struct SettingsObservation {
     std::optional<bool> homing_enabled;
     std::array<std::optional<double>, 3> steps_per_mm{};
     std::optional<double> arc_tolerance_mm;
+    bool full_report = false;
+    std::optional<std::map<unsigned, std::string>> report;
 };
 
 struct ToolLengthObservation {

@@ -90,10 +90,6 @@ bool valid_arguments(Command command, const Json& args) {
     }
 }
 
-bool needs_request_id(const core::CommandSpec& spec) {
-    return spec.kind != core::CommandClass::read || spec.command == Command::checkpoints;
-}
-
 template <typename Value>
 Json nullable(const std::optional<Value>& val) {
     return val ? Json(*val) : Json(nullptr);
@@ -118,7 +114,7 @@ core::Result<Request> parse_request(std::string_view bytes) {
     if (!args.is_object() || !valid_arguments(spec->command, args)) {
         return core::Failure{"invalid arguments for " + name, {}};
     }
-    if (!needs_request_id(*spec)) {
+    if (!core::needs_request_id(*spec)) {
         return Request{spec, {}, {}, args};
     }
     if (!valid_id(input, "request_id") || !valid_id(input, "service_id")) {

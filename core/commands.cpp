@@ -10,6 +10,11 @@ constexpr auto kRandomDraws = 4;
 
 }  // namespace
 
+bool needs_request_id(const CommandSpec& spec) {
+    return spec.kind != CommandClass::read || spec.command == Command::checkpoints ||
+           spec.command == Command::settings;
+}
+
 std::string new_identifier() {
     std::random_device random;
     std::ostringstream identifier;

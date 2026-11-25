@@ -18,7 +18,7 @@ flowchart LR
 | Behavior | Start here |
 | --- | --- |
 | CLI arguments, display, request fields or event format | [Clients and command interface](#clients-and-command-interface) |
-| Homing, jogging, work zero or motion admission | [Machine service](#machine-service) |
+| Homing, jogging, work zero, settings readback or motion admission | [Machine service](#machine-service) |
 | TOML settings, machine profiles or travel bounds | [Machine configuration](#machine-configuration) |
 | G-code parsing, line mapping or replay feed | [Program and replay](#program-and-replay) |
 | Streaming, hold, resume, completion or checkpoint timing | [Job execution](#job-execution) |
@@ -29,7 +29,7 @@ flowchart LR
 
 ## Clients and command interface
 
-The CLI builds requests and renders JSON, text or progress. The service validates requests and publishes operation results, status and events. Use `cli::run` for operator-facing behavior, the command table in `core/commands.cpp` for arguments and capabilities, and `parse_request` for wire validation. [CLI](../../cli/cli.cpp) · [Command table](../../core/commands.cpp) · [Request parser](../../service/command_protocol.cpp) · [API contract](commands.md)
+The CLI builds requests and renders JSON, text or progress. The service validates requests and publishes operation results, status and events. Use `cli::run` for operator-facing behavior, the command table in `include/sentinel/core/commands.hpp` for arguments and capabilities, and `parse_request` for wire validation. [CLI](../../cli/cli.cpp) · [Command table](../../include/sentinel/core/commands.hpp) · [Request parser](../../service/command_protocol.cpp) · [API contract](commands.md)
 
 ## Machine service
 

@@ -1,6 +1,7 @@
 #include "sentinel/machine/controller_session.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <deque>
@@ -21,6 +22,11 @@ constexpr std::size_t kMaximumWindow = 65535;
 constexpr std::size_t kControlQueueLimit = 8;
 constexpr auto kHomeReplyTimeout = std::chrono::milliseconds{90000};
 constexpr std::string_view kStepsSettingPrefix{"$100="};
+// The standard GRBL 1.1 IDs establish a minimum for a full report.
+constexpr auto kGrblSettings = std::to_array<unsigned>({
+    0,  1,  2,  3,  4,  5,   6,   10,  11,  12,  13,  20,  21,  22,  23,  24,  25,
+    26, 27, 30, 31, 32, 100, 101, 102, 110, 111, 112, 120, 121, 122, 130, 131, 132,
+});
 
 enum class Probe : std::uint8_t { initial_status, identity, ready_status, complete };
 enum class WriteKind : std::uint8_t { status, hold, resume, reset, identity, program, jog_cancel };
@@ -75,6 +81,34 @@ std::optional<double> read_decimal(std::string_view value) {
         return std::nullopt;
     }
     return number;
+}
+
+std::string_view without_setting_description(std::string_view text) {
+    const auto description = text.find(" (");
+    if (description != std::string_view::npos && text.find(')', description) == text.size() - 1) {
+        return text.substr(0, description);
+    }
+    return text;
+}
+
+bool collect_setting(std::string_view text, std::map<unsigned, std::string>& report) {
+    const auto separator = text.find('=');
+    if (!text.starts_with('$') || separator == std::string_view::npos || separator <= 1) {
+        return false;
+    }
+    unsigned setting_id = 0;
+    const auto* end = text.data() + separator;
+    const auto parsed = std::from_chars(text.data() + 1, end, setting_id);
+    if (parsed.ec != std::errc{} || parsed.ptr != end) {
+        return false;
+    }
+    const auto value = text.substr(separator + 1);
+    if (value.empty() || value.find(" (") != std::string_view::npos ||
+        !std::ranges::all_of(value, [](char byte) { return byte >= ' ' && byte <= '~'; }) ||
+        (std::ranges::binary_search(kGrblSettings, setting_id) && !read_decimal(value))) {
+        return false;
+    }
+    return report.try_emplace(setting_id, value).second;
 }
 
 char realtime_byte(WriteKind kind) {
@@ -226,8 +260,14 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
             bytes && bytes->size() <= options_.max_line_bytes) {
             modes_.reset();
             tool_length_.reset();
-            settings_ =
-                SettingsObservation{epoch_, line_id, std::nullopt, std::nullopt, {}, std::nullopt};
+            settings_ = {};
+            settings_.epoch = epoch_;
+            settings_.line = line_id;
+            if (const auto* read = std::get_if<ReadSettings>(&command);
+                read != nullptr && read->full_report) {
+                settings_.full_report = true;
+                settings_.report.emplace();
+            }
             enqueue(line_id, *bytes, command);
         } else {
             publish_line(line_id, LineResult::invalid);
@@ -627,7 +667,16 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
         if (std::holds_alternative<ReadModes>(command) && modes_) {
             events_(ModesObservation{epoch_, line_id, *modes_});
         } else if (std::holds_alternative<ReadSettings>(command)) {
-            events_(settings_);
+            if (reset_pending_) {
+                return;
+            }
+            if (settings_.report &&
+                !std::ranges::all_of(kGrblSettings, [this](unsigned setting_id) {
+                    return settings_.report->contains(setting_id);
+                })) {
+                settings_.report.reset();
+            }
+            events_(std::move(settings_));
         } else if (std::holds_alternative<ReadToolLength>(command) && tool_length_) {
             events_(ToolLengthObservation{epoch_, line_id, *tool_length_});
         } else if (std::holds_alternative<Home>(command) ||
@@ -735,11 +784,9 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
 
     void handle(ControllerMessage& message) {
         if (awaiting_command<ReadSettings>()) {
-            auto text = std::string_view{message.text};
-            if (const auto description = text.find(" (");
-                description != std::string_view::npos &&
-                text.find(')', description) == text.size() - 1) {
-                text = text.substr(0, description);
+            const auto text = without_setting_description(message.text);
+            if (settings_.report && !collect_setting(text, *settings_.report)) {
+                settings_.report.reset();
             }
             if (text == "$13=0" || text == "$13=1") {
                 settings_.report_units = text.ends_with('1') ? core::Units::inch : core::Units::mm;
@@ -806,7 +853,7 @@ class ControllerSession::State : public std::enable_shared_from_this<State> {
     }
 
     void on_reply_timeout() {
-        if (identifying_) {
+        if (identifying_ || awaiting_command<ReadSettings>()) {
             end(SessionState::faulted, SessionReason::reply_timeout);
             return;
         }

@@ -26,7 +26,9 @@ struct WorkZero {
 };
 struct ReadModes {};
 struct ReadToolLength {};
-struct ReadSettings {};
+struct ReadSettings {
+    bool full_report = false;
+};
 struct RecoveryContext {
     int work_system = 0;
 };

@@ -13,6 +13,7 @@ inline constexpr unsigned kCommandSchema = 1;
 enum class Command : std::uint8_t {
     discover,
     status,
+    settings,
     operation,
     events,
     checkpoints,
@@ -48,6 +49,9 @@ inline constexpr std::array kCommands{
                 "versioned command catalog", ""},
     CommandSpec{Command::status, "status", CommandClass::read, "none", "current service snapshot",
                 ""},
+    CommandSpec{Command::settings, "settings", CommandClass::read,
+                "GRBL 1.1 in Idle or Alarm; no active operation",
+                "fresh controller settings report", ""},
     CommandSpec{Command::operation, "operation", CommandClass::read, "service operation ID",
                 "current or terminal result", "operation_id"},
     CommandSpec{Command::events, "events", CommandClass::read, "none", "events and current cursor",
@@ -85,6 +89,7 @@ inline constexpr std::array kCommands{
                 "positioned at clearance", "authorized spindle and replay result", "plan_id"},
 };
 
+[[nodiscard]] bool needs_request_id(const CommandSpec& spec);
 [[nodiscard]] std::string new_identifier();
 [[nodiscard]] std::string_view class_name(CommandClass kind);
 

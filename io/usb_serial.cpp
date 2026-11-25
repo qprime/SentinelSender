@@ -19,10 +19,14 @@ namespace {
 constexpr std::size_t kReadBytes = 4096;
 constexpr unsigned kDataBits = 8;
 
-void close_port(boost::asio::serial_port& port) noexcept {
+void close_port(boost::asio::serial_port& port, bool exclusive) noexcept {
     boost::system::error_code ignored;
-    // Closing remains necessary if cancellation already failed.
     [[maybe_unused]] const auto cancellation = port.cancel(ignored);
+    if (exclusive && port.is_open()) {
+        // Some devices retain the exclusive flag while the peer still has the terminal open.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+        [[maybe_unused]] const auto unlocked = ::ioctl(port.native_handle(), TIOCNXCL);
+    }
     [[maybe_unused]] const auto closure = port.close(ignored);
 }
 
@@ -33,11 +37,13 @@ class UsbSerial final : public machine::ByteStream {
 
     ~UsbSerial() override {
         if (const auto port = std::move(port_)) {
+            const auto exclusive = exclusive_;
             try {
-                boost::asio::dispatch(port->get_executor(), [port] { close_port(*port); });
+                boost::asio::dispatch(port->get_executor(),
+                                      [port, exclusive] { close_port(*port, exclusive); });
             } catch (...) {
                 // If scheduling fails, make a best effort to release the descriptor.
-                close_port(*port);
+                close_port(*port, exclusive);
             }
         }
     }
@@ -81,7 +87,7 @@ class UsbSerial final : public machine::ByteStream {
 
     void close() noexcept override {
         if (auto port = std::exchange(port_, {})) {
-            close_port(*port);
+            close_port(*port, std::exchange(exclusive_, false));
         }
     }
 
@@ -95,6 +101,7 @@ class UsbSerial final : public machine::ByteStream {
         if (::ioctl(descriptor, TIOCEXCL) < 0) {
             return {errno, boost::system::generic_category()};
         }
+        exclusive_ = true;
         termios attributes{};
         if (::tcgetattr(descriptor, &attributes) < 0) {
             return {errno, boost::system::generic_category()};
@@ -120,6 +127,7 @@ class UsbSerial final : public machine::ByteStream {
     }
 
     std::shared_ptr<boost::asio::serial_port> port_;
+    bool exclusive_ = false;
     std::string device_path_;
     unsigned baud_rate_;
 };

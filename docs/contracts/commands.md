@@ -9,6 +9,7 @@ build/dev/service/sentinel-service --config sender.toml
 ```sh
 build/dev/cli/sentinel-sender status --json
 build/dev/cli/sentinel-sender discover --json
+build/dev/cli/sentinel-sender settings --json
 build/dev/cli/sentinel-sender home --json
 build/dev/cli/sentinel-sender run ./panel.nc --json
 build/dev/cli/sentinel-sender run ./relief.nc --submit --json
@@ -32,6 +33,7 @@ acceptance depends on configuration, live state, and required readback. The curr
 | --- | --- |
 | `discover` | Returns the command catalog and a current snapshot. |
 | `status` | Connection, epoch, controller report, reference and position evidence, UPS status, active recovery, and run progress. |
+| `settings` | Reads the current GRBL 1.1 settings in Idle or Alarm while Sender has no active machine operation. |
 | `operation ID` | Checks an accepted operation's current or terminal result. |
 | `events --after N` | Reads up to 16 ordered events and a current snapshot. |
 | `home` | Requires Idle or Alarm and configured homing. Live position reports may pause during the cycle. Completion requires the homing reply and a new correlated Idle report with machine position. |
@@ -68,8 +70,9 @@ responses to 256 KiB.
 {"schema_version":1,"command":"status","arguments":{}}
 ```
 
-For a state-changing command or checkpoint inspection, include a distinct
-`request_id` and the `service_id` learned from status or discovery.
+For a state-changing command, checkpoint inspection, or controller settings
+read, include a distinct `request_id` and the `service_id` learned from status
+or discovery.
 
 ```json
 {"schema_version":1,"service_id":"927184ea-ff10-aae1-3371","request_id":"panel-1","command":"run","arguments":{"file":"/var/lib/sentinel/jobs/panel.nc"}}
@@ -96,8 +99,36 @@ operator command is required to start work.
 The default CLI waits for the result of an accepted operation. `--submit`
 returns the accepted result immediately. `--json` emits one JSON result on
 stdout. Controller errors, failed preconditions, and uncertain execution
-return a nonzero exit code. A waiting `run` without `--json` shows progress on stderr. Observers have their own connections and never direct the
-controller session.
+return a nonzero exit code. A waiting `run` without `--json` shows progress on stderr.
+Commands such as `status` and `events` read service evidence without sending controller commands.
+
+### Controller settings
+
+`sentinel-sender settings --json` starts a fresh read-only GRBL `$$` query.
+The CLI waits for the result. A socket client submits the request and polls
+`operation` using the returned `operation_id`.
+
+```json
+{"schema_version":1,"service_id":"927184ea-ff10-aae1-3371","request_id":"settings-1","command":"settings","arguments":{}}
+```
+
+On completion, `details` contains `machine_id`, the controller `epoch`, and a
+`settings` object keyed by decimal GRBL setting IDs without the dollar sign.
+Each value is the reported text with any OEM inline description removed.
+For example, `details.settings["20"]` can be `"0"` and
+`details.settings["130"]` can be `"400.000"`. Vendor and additional-axis IDs
+appear in the same object. The values describe the controller configuration.
+Sender's commissioned jog and recovery bounds come from its
+[installed machine profile](journal.md#configuration).
+
+The request sends no motion or setting writes. Status remains readable while
+the query runs. Sender returns a `busy` reason code when a machine operation
+is active or GRBL is outside Idle or Alarm, `unsupported_controller` for an
+unsupported controller, and `controller_unavailable` for an unavailable link
+or stale status. A rejected
+query, incomplete reply, timeout, or session change produces a non-success
+result without settings details. Reusing a request ID retrieves the original
+operation. Use a new ID for a new reading.
 
 ### Homing admission and results
 
