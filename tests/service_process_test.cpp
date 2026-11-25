@@ -209,6 +209,8 @@ class TestController {
     void suppress_status() { suppress_status_ = true; }
     void silence_next_home() { silence_home_ = true; }
     void release_home() { finish_home_ = true; }
+    void defer_next_modes() { defer_modes_ = true; }
+    void release_modes() { finish_modes_ = true; }
     [[nodiscard]] unsigned suppressed_statuses() const { return suppressed_statuses_; }
     void release_status() {
         suppress_status_ = false;
@@ -416,6 +418,9 @@ class TestController {
             if (line_.find('Z') != std::string::npos) {
                 offset_z_ = z_;
             }
+        } else if (line_.starts_with("G21G10L20P1")) {
+            offset_x_ = static_cast<int>(x_ - coordinate(machine::Axis::x, 0));
+            offset_y_ = static_cast<int>(y_ - coordinate(machine::Axis::y, 0));
         } else if (line_.starts_with("M5G21G91G94G38.2")) {
             simulate_probe();
             return true;
@@ -514,8 +519,12 @@ class TestController {
             if (mode_reads_ == 2 && change_offset_on_modes_) {
                 ++offset_x_;
             }
-            reply(config_.managed_motion ? "[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F100 S0]\r\n"
-                                         : "[GC:G0 G54 G17 G20 G91 G94 M5 M9 T0 F10 S0]\r\n");
+            if (defer_modes_.exchange(false)) {
+                modes_reply_pending_ = true;
+            } else {
+                reply_modes();
+            }
+            return true;
         } else if (line_ == "$#") {
             reply(config_.managed_motion ? "[TLO:0.000]\r\n[PRB:4.000,6.000,-16.000:1]\r\n"
                                          : "[TLO:0.000]\r\n");
@@ -534,6 +543,11 @@ class TestController {
         }
         reply("ok\r\n");
         return true;
+    }
+
+    void reply_modes() {
+        reply(config_.managed_motion ? "[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F100 S0]\r\nok\r\n"
+                                     : "[GC:G0 G54 G17 G20 G91 G94 M5 M9 T0 F10 S0]\r\nok\r\n");
     }
 
     bool write_setting() {
@@ -608,6 +622,10 @@ class TestController {
                 state_ = State::idle;
                 reply("ok\r\n");
             }
+            if (modes_reply_pending_ && finish_modes_.exchange(false)) {
+                modes_reply_pending_ = false;
+                reply_modes();
+            }
             if (release_status_.exchange(false)) {
                 status();
             }
@@ -657,6 +675,9 @@ class TestController {
     std::atomic_bool intermittent_offset_{false};
     bool omit_next_offset_ = false;
     unsigned mode_reads_ = 0;
+    bool modes_reply_pending_ = false;
+    std::atomic_bool defer_modes_{false};
+    std::atomic_bool finish_modes_{false};
     bool stale_probe_sent_ = false;
     std::atomic_bool defer_managed_jog_{false};
     std::atomic_bool report_position_{true};
@@ -1459,6 +1480,65 @@ void zero_xy(io::LocalClient& client) {
             wait_operation(client, request(client, "zero", {{"axis", axis}}, axis)).at("outcome") ==
             "completed");
     }
+}
+
+TEST_CASE("Saved G54 XY requires explicit restoration and fresh stationary readback") {
+    Fixture rig{kManagedFixture};
+    auto client = rig.client();
+    home(*client);
+    zero_xy(*client);
+    const auto capture = Json::parse(rig.cli({"work-xy"}).output);
+    REQUIRE(capture.at("outcome") == "completed");
+    CHECK(capture.at("details").at("observed_xy_mm") == Json{{"x_mm", 4}, {"y_mm", 6}});
+    const auto trace = rig.controller->program_trace();
+    const std::vector<std::string> verify{"work-xy", "--x", "12", "--y", "15"};
+    const auto mismatch = Json::parse(rig.cli(verify).output);
+    REQUIRE(mismatch.at("outcome") == "failed");
+    CHECK(mismatch.at("details").at("observed_xy_mm") ==
+          capture.at("details").at("observed_xy_mm"));
+    CHECK(rig.controller->program_trace() == trace);
+
+    auto restore = verify;
+    restore.emplace_back("--restore");
+    const auto restored = Json::parse(rig.cli(restore).output);
+    REQUIRE(restored.at("outcome") == "completed");
+    CHECK(restored.at("details").at("restored") == true);
+    CHECK(restored.at("details").at("observed_xy_mm") == Json{{"x_mm", 12}, {"y_mm", 15}});
+    const auto& after = restored.at("state_after");
+    const auto& before = capture.at("state_after");
+    CHECK(after.at("position").at("machine") == before.at("position").at("machine"));
+    CHECK(after.at("position").at("offset").at("z_mm") ==
+          before.at("position").at("offset").at("z_mm"));
+    CHECK(after.at("work_reference") == false);
+    REQUIRE(rig.controller->program_trace().size() == trace.size() + 1);
+    CHECK(rig.controller->program_trace().back() == "G21G10L20P1X-8.000000Y-9.000000");
+}
+
+TEST_CASE("Shutdown retires a pending G54 restore before delayed modal evidence") {
+    Fixture rig{kManagedFixture};
+    auto client = rig.client();
+    home(*client);
+    rig.controller->defer_next_modes();
+    const auto request_result = request(
+        *client, "work-xy", {{"x_mm", 12}, {"y_mm", 15}, {"restore", true}}, "delayed-restore");
+    REQUIRE(request_result.at("outcome") == "accepted");
+    eventually([&] {
+        const auto trace = rig.controller->command_trace();
+        return !trace.empty() && trace.back() == "$G";
+    });
+    rig.service->signal(SIGTERM);
+    eventually([&] {
+        try {
+            auto observer = rig.client();
+            request(*observer, "status");
+            return false;
+        } catch (const std::exception&) {
+            return true;
+        }
+    });
+    rig.controller->release_modes();
+    CHECK(rig.service->wait() == 0);
+    CHECK(rig.controller->program_trace().empty());
 }
 
 TEST_CASE("A fresh Z probe establishes work zero at the trigger with a plate offset", "[probe]") {

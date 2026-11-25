@@ -25,3 +25,6 @@ Pair a fresh successful trigger with the probe line and session. Establish the e
 
 ## CO-8: MANAGED_CLEARANCE
 Check the installed envelope for the staged program, entry, and return before managed motion. Check the effects of GRBL step rounding on generated targets and the probe stroke. Start from the verified work offset and confirm that offset and each generated machine target before proceeding. Traverse at or above the selected clearance and preserve an already higher position. For marker entry, confirm work Z zero at the declared XY before streaming.
+
+## CO-9: SAVED_G54_XY_REFERENCE
+Capture and adoption require homed Idle, a fresh G54 modal report and correlated XY offset readback. Restoring a mismatched offset requires explicit approval and a target within verified XY bounds. Verify the write against a fresh G54 report, unchanged machine position and Z offset, and the requested XY before adopting it. A changed XY offset clears prior Z verification.

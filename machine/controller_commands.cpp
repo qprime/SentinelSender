@@ -82,6 +82,18 @@ std::optional<std::string> encode_move(const RecoveryMove& move, std::string_vie
     return line.str();
 }
 
+std::optional<std::string> encode_work_xy(const SetWorkXy& offset) {
+    if (!std::isfinite(offset.work_x_mm) || !std::isfinite(offset.work_y_mm)) {
+        return std::nullopt;
+    }
+    const bool metric = offset.units == core::Units::mm;
+    const double scale = metric ? 1 : kMetricPerInch;
+    auto line = gcode_numbers();
+    line << (metric ? "G21" : "G20") << "G10L20P1X" << offset.work_x_mm / scale << 'Y'
+         << offset.work_y_mm / scale;
+    return line.str();
+}
+
 std::optional<std::string> encode_probe(const ProbeZ& probe) {
     if (!std::isfinite(probe.travel_mm) || !std::isfinite(probe.feed_mm_per_min) ||
         probe.travel_mm <= 0 || probe.feed_mm_per_min <= 0) {
@@ -158,6 +170,8 @@ std::optional<std::string> encode_command(const ControllerCommand& command) {
                 return encode_jog(item);
             } else if constexpr (std::is_same_v<Command, WorkZero>) {
                 return encode_zero(item.axis);
+            } else if constexpr (std::is_same_v<Command, SetWorkXy>) {
+                return encode_work_xy(item);
             } else if constexpr (std::is_same_v<Command, ProbeZ>) {
                 return encode_probe(item);
             } else if constexpr (std::is_same_v<Command, SetProbeOffset>) {
@@ -191,7 +205,7 @@ std::optional<std::string> encode_command(const ControllerCommand& command) {
 
 bool requires_idle_proof(const ControllerCommand& command) {
     return std::holds_alternative<WriteSetting>(command) ||
-           std::holds_alternative<ProbeZ>(command) ||
+           std::holds_alternative<ProbeZ>(command) || std::holds_alternative<SetWorkXy>(command) ||
            std::holds_alternative<SetProbeOffset>(command) ||
            std::holds_alternative<LeaveProbeMode>(command) ||
            std::holds_alternative<SpindleOff>(command) ||

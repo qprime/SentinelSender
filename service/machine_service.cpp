@@ -89,6 +89,7 @@ void MachineService::shutdown() {
     interrupt_settings_write(Outcome::unavailable, "service shut down during settings write");
     fail_recovery("service shut down during recovery");
     fail_probe(Outcome::interrupted, "service shut down during Z probe");
+    interrupt_work_xy("service shut down during G54 XY setup");
     if (managed_motion_ && !managed_motion_->entering) {
         fail_managed_motion("service shut down during managed finish");
     }
@@ -159,7 +160,9 @@ void MachineService::check_motion_deadlines(Clock::time_point now) {
         fail_managed_motion("controller did not confirm the managed move before its deadline");
     }
     if (controller_operation_ && now >= controller_operation_->deadline) {
-        if (probe_) {
+        if (work_xy_ && !work_xy_->before) {
+            complete_controller(Outcome::unavailable, "fresh G54 XY evidence did not arrive");
+        } else if (probe_) {
             fail_probe(Outcome::uncertain,
                        "controller did not confirm the Z probe or offset before its deadline");
         } else if (controller_operation_->command == Command::jog &&
@@ -306,6 +309,8 @@ Json MachineService::perform(const Request& request, ClientId client) {
             return run(request, client);
         case Command::jog:
             return jog(request, client);
+        case Command::work_xy:
+            return work_xy(request, client);
         case Command::probe_z:
             return probe_z(request, client);
         default:
@@ -578,6 +583,9 @@ void MachineService::on_event(const machine::SessionEvent& event) {
             controller_operation_->command == Command::run &&
             observed->line == run_readback_line_) {
             modes_ = observed->modes;
+        } else if (work_xy_ && observed->epoch == epoch_ && observed->line == work_xy_->line &&
+                   work_xy_->phase == WorkXyPhase::modes) {
+            work_xy_->modes = observed->modes;
         }
     } else if (const auto* observed = std::get_if<machine::ToolLengthObservation>(&event)) {
         if (observed->epoch == epoch_ && controller_operation_ && report_units_ &&
@@ -617,7 +625,9 @@ void MachineService::on_status(const machine::StatusObservation& status) {
         alarm_.reset();
     }
     if (controller_operation_) {
-        if (probe_) {
+        if (work_xy_) {
+            observe_work_xy(status);
+        } else if (probe_) {
             observe_probe(status);
         } else if (controller_operation_->command == Command::run) {
             observe_run_start(*controller_operation_, status);

@@ -145,10 +145,7 @@ Json MachineService::manual(const Request& request, ClientId client) {
     if (command == Command::home || command == Command::unlock) {
         invalidate_reference();
     } else {
-        ++setup_revision_;
-        recovery_offset_.reset();
-        zero_axes_ &= static_cast<std::uint8_t>(~zero_mask(axis));
-        zero_verified_ = false;
+        invalidate_work_zero(axis);
     }
     session_.submit_command(kManualLine, action);
     return result;
@@ -325,6 +322,10 @@ bool MachineService::dispatch_manual_readback(const machine::LineEvent& line) {
         on_managed_line(line);
         return true;
     }
+    if (work_xy_ && line.line == work_xy_->line) {
+        on_work_xy_line(line);
+        return true;
+    }
     if (probe_ && line.line == probe_->line) {
         on_probe_line(line);
         return true;
@@ -391,6 +392,13 @@ void MachineService::consider_controller_result(const machine::StatusObservation
     }
 }
 
+void MachineService::invalidate_work_zero(Axis axis) {
+    ++setup_revision_;
+    recovery_offset_.reset();
+    zero_axes_ &= static_cast<std::uint8_t>(~zero_mask(axis));
+    zero_verified_ = false;
+}
+
 void MachineService::record_work_zero(Axis axis, const core::Coordinates& offset) {
     const auto mask = zero_mask(axis);
     if ((mask & kZeroX) != 0) {
@@ -409,6 +417,10 @@ void MachineService::record_work_zero(Axis axis, const core::Coordinates& offset
 void MachineService::complete_controller(Outcome outcome, std::string reason, Json details) {
     if (!controller_operation_) {
         return;
+    }
+    if (work_xy_) {
+        work_xy_->cancellation.request_stop();
+        work_xy_.reset();
     }
     if (probe_) {
         probe_->cancellation.request_stop();

@@ -24,6 +24,11 @@ struct Jog {
 struct WorkZero {
     Axis axis = Axis::all;
 };
+struct SetWorkXy {
+    double work_x_mm;
+    double work_y_mm;
+    core::Units units;
+};
 struct ProbeZ {
     double travel_mm;
     double feed_mm_per_min;
@@ -62,8 +67,8 @@ struct RestoreProgramModes {
     core::ModalState modes;
 };
 using ControllerCommand =
-    std::variant<Home, Unlock, Jog, WorkZero, ProbeZ, SetProbeOffset, LeaveProbeMode, SpindleOff,
-                 ReadModes, ReadToolLength, ReadSettings, WriteSetting, RecoveryContext,
+    std::variant<Home, Unlock, Jog, WorkZero, SetWorkXy, ProbeZ, SetProbeOffset, LeaveProbeMode,
+                 SpindleOff, ReadModes, ReadToolLength, ReadSettings, WriteSetting, RecoveryContext,
                  RecoveryMove, ClearanceJog, RecoverySpindle, RestoreProgramModes>;
 
 [[nodiscard]] std::optional<std::string> encode_command(const ControllerCommand& command);

@@ -88,6 +88,23 @@ struct ControllerOperation {
     bool jog_reply_settled = false;
 };
 
+enum class WorkXyPhase : std::uint8_t { modes, observation, writing };
+
+struct WorkXyCoordinates {
+    core::Coordinates machine;
+    core::Coordinates offset;
+};
+
+struct WorkXyOperation {
+    std::optional<core::Coordinates> target;
+    bool restore;
+    WorkXyPhase phase = WorkXyPhase::modes;
+    machine::LineId line{0};
+    std::optional<core::ModalState> modes = std::nullopt;
+    std::optional<WorkXyCoordinates> before = std::nullopt;
+    std::stop_source cancellation{};
+};
+
 enum class ProbePhase : std::uint8_t {
     awaiting_start,
     probing,
@@ -209,9 +226,18 @@ class MachineService {
     void complete_controller(Outcome outcome, std::string reason = {}, Json details = nullptr);
     void begin_controller(Command command, const std::string& operation_id);
     void cancel_pending_stage();
+    void invalidate_work_zero(machine::Axis axis);
     void record_work_zero(machine::Axis axis, const core::Coordinates& offset);
     [[nodiscard]] bool position_reached(const machine::StatusObservation& status) const;
     [[nodiscard]] Json manual(const Request& request, ClientId client);
+    [[nodiscard]] Json work_xy(const Request& request, ClientId client);
+    void read_work_xy_modes(WorkXyOperation& work);
+    void interrupt_work_xy(std::string reason);
+    void on_work_xy_line(const machine::LineEvent& line);
+    void observe_work_xy(const machine::StatusObservation& status);
+    void restore_work_xy(WorkXyOperation& work, const core::Coordinates& target,
+                         const core::PositionFrames& current,
+                         const machine::StatusObservation& status);
     [[nodiscard]] Json probe_z(const Request& request, ClientId client);
     void observe_probe(const machine::StatusObservation& status);
     void on_probe_line(const machine::LineEvent& line);
@@ -309,6 +335,7 @@ class MachineService {
     std::map<std::string, std::string, std::less<>> operation_requests_;
     std::deque<Json> event_log_;
     std::optional<ControllerOperation> controller_operation_;
+    std::optional<WorkXyOperation> work_xy_;
     std::optional<ProbeOperation> probe_;
     std::uint64_t next_generated_line_ = std::uint64_t{1} << 62;
     std::optional<core::PreparedJob> prepared_;

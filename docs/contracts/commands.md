@@ -42,6 +42,7 @@ acceptance depends on configuration, live state, and required readback. The curr
 | `jog x DISTANCE --feed FEED` | Accepts x, y, or z in millimeters, and mm/min. Requires a homed machine with fresh position and verified signed bounds. One relative jog at a time. Default feed 300 mm/min, capped at 600 mm/min and 30 seconds of nominal travel. GRBL jogs preserve the job's modal state. |
 | `jog-cancel` | Cancels an active jog and checks a fresh Idle. A disconnect of the originating client requests the same cancellation. |
 | `zero [x\|y\|z\|all]` | Sets work zero in the active work coordinate system from Idle. Confirms selected work values by readback. |
+| `work-xy [--x X --y Y] [--restore]` | Captures or verifies a stationary G54 XY offset in machine millimeters after homing. Explicit restore can change X/Y. |
 | `probe-z TRAVEL --feed FEED --plate-offset OFFSET` | Probes downward at the current XY and confirms the resulting work Z zero. The CLI defaults the plate offset to 0 mm. |
 | `run FILE` | Uses a path on the Pi. The service stages the source and checks the whole program against the installed machine's verified travel envelope before sending any program block. The explicit command authorizes the run. |
 | `run FILE --managed marker\|carve --entry-x X --entry-y Y [--retract-z Z]` | Adds verified entry and finish moves. The entry and retract values are in the active work frame. |
@@ -225,6 +226,25 @@ fixture datum. For manual touch-off, position the tool at the work Z datum and
 use `zero z`. Use `zero all` when the tool is at the three-axis datum. Sender
 verifies the selected work values and records the axis offsets in the current
 session.
+
+Use `work-xy` to capture the G54 origin after setting work X and Y in the
+current homed session. To verify a saved origin after homing, use
+`work-xy --x X --y Y`. X and Y are machine millimeters. The service requires
+fresh Idle, verified machine bounds, and an active G54 modal report. A
+matching origin re-establishes the verified XY axes for this session
+without a write. A mismatch reports both values. An explicit `--restore`
+allows a stationary G54 offset write for the selected XY within the verified
+envelope. The service reads G54 and the resulting offset again and verifies
+that machine XYZ and work Z offset are unchanged. A changed XY offset
+requires a fresh Z touch-off to establish a verified XYZ reference.
+
+The schema version 1 command uses `arguments: {}` for capture and
+`{"x_mm": X, "y_mm": Y}` for verify, with optional `"restore": true`.
+Terminal details report `work_system: 54`, `observed_xy_mm`, and `restored`.
+A reported mismatch includes `expected_xy_mm`. Each XY object contains
+`x_mm` and `y_mm`. Shutdown or a power interruption retires a pending
+restore. A write that may have started remains uncertain and is never
+replayed automatically.
 
 For automatic Z touch-off, position the tool above the plate or sensor at the
 chosen XY. Submit `probe-z` with positive downward `travel_mm`, positive

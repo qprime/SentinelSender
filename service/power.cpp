@@ -52,6 +52,7 @@ void MachineService::on_power_sample(const core::Result<core::UpsReading>& readi
 void MachineService::interrupt_for_power() {
     invalidate_reference();
     power_run_ = run_operation_;
+    interrupt_work_xy("UPS power interruption cancelled G54 XY setup");
     if (const auto recovery = recovery_.run()) {
         power_run_ = recovery->run_id;
         fail_recovery("UPS power interruption cancelled checkpoint recovery");

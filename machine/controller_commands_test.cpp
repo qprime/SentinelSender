@@ -20,6 +20,16 @@ TEST_CASE("Interactive commands use the GRBL jog grammar and leave modal setting
     CHECK(core::is_recovery_modal(modes));
 }
 
+TEST_CASE("Work XY restore encodes a stationary G54 write in the active units") {
+    constexpr double kOneInchMm = 25.4;
+    const SetWorkXy metric{-kOneInchMm, kOneInchMm, core::Units::mm};
+    const SetWorkXy inch{-kOneInchMm, kOneInchMm, core::Units::inch};
+    CHECK(encode_command(metric) == "G21G10L20P1X-25.400000Y25.400000");
+    CHECK(encode_command(inch) == "G20G10L20P1X-1.000000Y1.000000");
+    CHECK(requires_idle_proof(metric));
+    CHECK_FALSE(controller_allows(metric, ControllerState::run));
+}
+
 TEST_CASE("Only the observed GD32 report slot accepts an omitted program-flow number") {
     constexpr auto kFirmware = "GD32 V2.1.20220827:";
     constexpr auto kReport = "G0 G54 G17 G21 G90 G94 M5 M M9 T0 F0 S0";

@@ -87,6 +87,12 @@ bool valid_arguments(Command command, const Json& args) {
         case Command::zero:
             return args.empty() ||
                    (args.size() == 1 && args.contains("axis") && valid_axis(args.at("axis"), true));
+        case Command::work_xy:
+            return args.empty() ||
+                   (args.size() == 2U + args.count("restore") && args.contains("x_mm") &&
+                    args.contains("y_mm") && finite_number(args.at("x_mm")) &&
+                    finite_number(args.at("y_mm")) &&
+                    (!args.contains("restore") || args.at("restore").is_boolean()));
         case Command::probe_z:
             return args.size() == 3 && args.contains("travel_mm") &&
                    args.contains("feed_mm_per_min") && args.contains("plate_offset_mm") &&

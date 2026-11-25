@@ -36,6 +36,9 @@ struct Arguments {
     std::optional<std::uint64_t> cursor;
     unsigned setting_id = 0;
     double setting_value = 0;
+    std::optional<double> work_x_mm;
+    std::optional<double> work_y_mm;
+    bool restore_work_xy = false;
     bool soft = false;
 };
 
@@ -63,6 +66,11 @@ void add_arguments(CLI::App& sub, Command command, Arguments& args) {
             break;
         case Command::zero:
             sub.add_option("axis", args.axis, "x, y, z, or all");
+            break;
+        case Command::work_xy:
+            sub.add_option("--x", args.work_x_mm, "Expected G54 origin machine X in mm");
+            sub.add_option("--y", args.work_y_mm, "Expected G54 origin machine Y in mm");
+            sub.add_flag("--restore", args.restore_work_xy, "Authorize changing the G54 XY offset");
             break;
         case Command::probe_z:
             sub.add_option("travel_mm", args.distance_mm, "Maximum downward travel in mm")
@@ -127,6 +135,17 @@ Json request_arguments(Command command, const Arguments& arguments) {
         case Command::settings_write:
             result["setting_id"] = arguments.setting_id;
             result["value"] = arguments.setting_value;
+            break;
+        case Command::work_xy:
+            if (arguments.work_x_mm) {
+                result["x_mm"] = *arguments.work_x_mm;
+            }
+            if (arguments.work_y_mm) {
+                result["y_mm"] = *arguments.work_y_mm;
+            }
+            if (arguments.restore_work_xy) {
+                result["restore"] = true;
+            }
             break;
         case Command::probe_z:
             result["travel_mm"] = arguments.distance_mm;

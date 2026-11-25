@@ -33,7 +33,7 @@ The CLI builds requests and renders JSON, text or progress. The service validate
 
 ## Machine service
 
-`serve` wires together configuration, the Unix socket, the controller transport and `MachineService`. The service serializes machine decisions, checks readiness, and routes requests to manual commands, job execution or recovery. Start at `MachineService::perform` for command admission, `on_event` for controller observations, and `manual` or `jog` for generated motion and its confirmation. [Service startup](../../service/serve.cpp) · [Dispatch and status](../../service/machine_service.cpp) · [Manual commands](../../service/manual_commands.cpp) · [Z probe](../../service/probe.cpp) · [Settings writes](../../service/settings_write.cpp)
+`serve` wires together configuration, the Unix socket, the controller transport and `MachineService`. The service serializes machine decisions, checks readiness, and routes requests to manual commands, job execution or recovery. Start at `MachineService::perform` for command admission, `on_event` for controller observations, and `manual` or `jog` for generated motion and its confirmation. [Service startup](../../service/serve.cpp) · [Dispatch and status](../../service/machine_service.cpp) · [Manual commands](../../service/manual_commands.cpp) · [G54 XY setup](../../service/work_xy.cpp) · [Z probe](../../service/probe.cpp) · [Settings writes](../../service/settings_write.cpp)
 
 ## Machine configuration
 
