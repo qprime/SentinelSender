@@ -23,6 +23,8 @@ build/dev/cli/sentinel-sender --version
 
 Use the `sanitize` preset with the same three commands for AddressSanitizer and UndefinedBehaviorSanitizer. Hosted CI runs both presets on Ubuntu 24.04 ARM64. A separate Ubuntu job checks formatting with clang-format 18, runs clang-tidy 18 on project-owned targets, and verifies the generated policy. See [policy maintenance](cpp-migration.md#policy-compiler-adoption).
 
+### macOS SDK headers
+
 If Apple Clang reports a missing standard header such as `cstddef` and the selected SDK contains it, point the affected preset at the SDK's C++ headers.
 
 ```sh

@@ -12,7 +12,7 @@ Until then, omit that table and Sender reports the monitor as disabled.
 
 ```toml
 [power]
-ups = "cncpi"
+ups = "ups"
 address = "127.0.0.1"
 port = 3493
 poll_ms = 500
@@ -23,7 +23,7 @@ query_timeout_ms = 350
 # critical_charge_percent = 15
 ```
 
-The UPS name is required and accepts up to 64 letters, numbers, dots, underscores, and hyphens. The example shows defaults for the connection and polling fields.
+Use the UPS name configured in NUT. It is required and accepts up to 64 letters, numbers, dots, underscores, and hyphens. The example shows defaults for the connection and polling fields.
 The address is a numeric IPv4 or IPv6 address. Poll and query values are in
 milliseconds and accept 50 through 60,000. The poll interval is measured
 after each query. Remaining-runtime thresholds accept 1 through 86,400

@@ -9,7 +9,7 @@ interrupted preparation can be retained for diagnosis.
 
 ## Configuration
 
-A minimal `sender.toml` at the checkout root can reference the Genmitsu lab profile.
+A minimal `sender.toml` at the checkout root can reference the unverified Genmitsu example profile.
 
 ```toml
 [job]
@@ -94,7 +94,7 @@ The CNC Platform reader consumes `job.json` and the numbered records. For that
 reader, `line_number` is the accepted counter, `event = "pause"` indicates a
 confirmed operator hold, and `status = "completed"` emits completion. Sender's
 additional terminal states remain available in the journal. The current Platform
-adapter emits progress for those records. UTC timestamps use RFC 3339. See the [CNC Platform journal reader](https://github.com/qprime/tennecnc-platform/blob/main/src/tennecnc/infra/sentinel_journal.py).
+adapter emits progress for those records. UTC timestamps use RFC 3339.
 
 ## Filesystem guarantees
 

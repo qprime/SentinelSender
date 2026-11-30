@@ -1,8 +1,8 @@
 # SentinelSender
 
-SentinelSender runs G-code on a CNC machine and gives other software a way to control and monitor it. Start a job from a terminal or a script, and a separate client can follow the same run, read controller state, and see alarms.
+SentinelSender is a headless CNC service for a Raspberry Pi connected to a GRBL 1.1 controller over USB serial. Start a G-code job from a terminal or a script, and a separate client can follow the same run, read controller state, and see alarms.
 
-The service runs on a Raspberry Pi connected to the controller. It owns the controller connection and exposes a local JSON API. The included `sentinel-sender` CLI uses that API for everyday machine operations such as homing, jogging, setting work zero, and running jobs.
+The service owns the controller connection and exposes a local JSON API. The included `sentinel-sender` CLI uses that API for everyday machine operations such as homing, jogging, setting work zero, and running jobs.
 
 ## What you can do
 
@@ -39,18 +39,26 @@ For component diagrams and code entry points, see the [architecture map](docs/co
 
 ## Getting started
 
-Build the C++20 service and CLI, configure the serial device and journal location, then launch the service and check `sentinel-sender status`. For a remote terminal, use the account that runs the service. See [build and test](docs/cpp-build.md), [configuration](docs/contracts/journal.md#configuration), and the [command guide](docs/contracts/commands.md).
+Build and run the tests on a development machine with Git, a C++20 compiler, CMake 3.28 or newer, and Ninja. The test suite uses simulated controllers and runs without a connected CNC. The first configure downloads the pinned dependencies.
 
-The native Pi validation is recorded in the [issue-22 acceptance report](docs/validation/issue-22.md). Use the [Pi deployment guide](docs/pi-deployment.md) for versioned installation, private IPC, startup, configuration, and rollback.
+```sh
+git clone https://github.com/qprime/SentinelSender.git
+cd SentinelSender
+cmake --preset dev
+cmake --build --preset dev --parallel 2
+ctest --preset dev
+```
+
+See the [build guide](docs/cpp-build.md) for toolchain setup and the sanitizer build. If Apple Clang reports missing standard headers, use the [macOS SDK workaround](docs/cpp-build.md#macos-sdk-headers). For hardware, follow the [Pi deployment guide](docs/pi-deployment.md) to configure the serial device, machine profile, and service account, then use the [command guide](docs/contracts/commands.md).
 
 ## Controllers and machines
 
-Machine commands and G-code execution use GRBL 1.1 over USB serial. The service detects grblHAL for capability reporting. AltMill motion and Ethernet transport remain future work.
+Supervised hardware tests exercised spindle-off motion and checkpoint recovery on a Genmitsu 4040-PRO. The [acceptance report](docs/validation/issue-22.md) records the tested revision and scope.
 
-| Machine | Controller | Firmware |
+| Machine | Controller | Support |
 |---|---|---|
-| Genmitsu 4040-PRO | Stock Genmitsu controller | GRBL 1.1f on the lab unit |
-| Sienci AltMill 4×4 | SLB-EXT | grblHAL |
+| Genmitsu 4040-PRO | Stock controller with GRBL 1.1f | USB serial motion and job execution |
+| Sienci AltMill 4×4 | SLB-EXT with grblHAL | Capability detection only. Motion and Ethernet transport remain future work. |
 
 The [machine fixtures](fixtures/machines/) record reference connection and travel details. Verify the installed machine's signed travel envelope before running a program or using generated jog or recovery motion.
 
@@ -58,7 +66,7 @@ The [machine fixtures](fixtures/machines/) record reference connection and trave
 
 These observations are from supervised tests on the lab Genmitsu with the spindle removed. Use them as a baseline for the [Pi hardware acceptance tests](https://github.com/qprime/SentinelSender/issues/22).
 
-- **Connection.** The Pi is `cncpi` on Tailscale. Use the USB serial path `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0` at **115200 baud, 8N1**. The CH340 adapter enumerated as `/dev/ttyUSB0`. The controller reported `Grbl 1.1f` and build `GD32 V2.1.20220827`. Status reports included four position values (X, Y, Z, A).
+- **Connection.** The lab adapter used `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0` at **115200 baud, 8N1** and enumerated as `/dev/ttyUSB0`. The controller reported `Grbl 1.1f` and build `GD32 V2.1.20220827`. Status reports included four position values (X, Y, Z, A).
 - **Axis directions and home.** The operator confirmed **+X right**, **+Y toward the back**, and **−Z down** using 10 mm jogs at 120 mm/min. Home ends left/front/top after 2 mm pull-off; this OEM build reports machine `(0,0,0)` there. A later spindle-off 50 mm square at Z top completed hold/resume and returned to that start. See the [acceptance record](docs/validation/issue-22.md) for controller evidence and operator observations.
 - **Travel and position.** The controller was configured for 400 mm of Y travel and 80 mm of Z travel, with hard limits enabled and soft limits disabled. It reported Z machine position as zero after the operator physically moved Z midway. For remote jogs, report the controller's before and after positions and final state. Physical clearance, homing, and actual axis motion need independent evidence. See the [command contract](docs/contracts/commands.md#execution-evidence).
 - **Arc acknowledgement.** A 20 mm diameter XY circle at a programmed 500 mm/min returned to its start. The first arc was already moving when the test harness hit a two-second acknowledgement timeout. Real-time status still worked and reported a full planner. After a verified feed hold, the test resumed the same arc and completed the circle. Session tests cover delayed acknowledgments and realtime controls. Ambiguous motion lines require reconciliation before further motion. See the [controller contract](docs/contracts/controller.md).
@@ -78,10 +86,10 @@ Sender's [lab profile](deploy/pi/commissioning-window.toml) sets machine-coordin
 
 Sender preflights the entire staged G-code program against the installed profile's verified XYZ travel envelope before sending the first program block. The same envelope applies to generated jog and recovery moves. See the [run contract](docs/contracts/commands.md#execution-evidence).
 
-## Copyright
+## License
 
-Copyright © 2026 Stephen S. Quinlan. All rights reserved.
+Copyright © 2026 Stephen S. Quinlan.
 
-The original SentinelSender code and documentation are provided for portfolio and review purposes. For permission to reuse this material, contact the copyright holder.
+SentinelSender is licensed under the [Apache License, Version 2.0](LICENSE).
 
 The `policy/` directory includes material from [cpp-policy-compiler](https://github.com/qprime/cpp-policy-compiler) under its [Apache 2.0 license](https://github.com/qprime/cpp-policy-compiler/blob/50c974060401916ad8a3dacc658496fb2295f453/LICENSE).

@@ -4,8 +4,8 @@ After=local-fs.target
 
 [Service]
 Type=simple
-User=squinlan
-Group=squinlan
+User=sentinel-sender
+Group=sentinel-sender
 SupplementaryGroups=dialout
 UMask=0077
 RuntimeDirectory=sentinel-sender

@@ -55,7 +55,7 @@ Installed C++ revision: `504612c7dbfbf6ed387e54dbeb9566dd0a23376f`, selected by 
 
 The release manifest includes `REVISION`, `BUILD`, both binaries, configuration, deployment assets, and packaged evidence. Archive SHA-256: `58006197b5650f6f019ae8f0142fee90737f83acafc5382076a1b266dbbd4d78`.
 
-Deployment snapshot: `/var/lib/sentinel-sender/deployments/20261123T213644Z-504612c`. It contains before/after configuration, previous target, CI metadata, and new/rollback/final startup snapshots. A copied profile initially lacked service-group read access; startup failed before controller use. The profile permission was corrected to root:squinlan 0640, including the restored configuration, and all subsequent checks passed.
+Deployment snapshot: `/var/lib/sentinel-sender/deployments/20261123T213644Z-504612c`. It contains before/after configuration, previous target, CI metadata, and new/rollback/final startup snapshots. A copied profile initially lacked service-group read access, so startup failed before controller use. The profile and restored copy were given root ownership, the service group, and mode `0640`. All subsequent checks passed.
 
 The new release started at Idle, was stopped, and was rolled back to `a478c97a201db2679aa93cd575662fe37e7226bd` with its original configuration. That release also started at Idle without restoring references or moving. After another stop, the new configuration and release were restored. Final status was Idle at reported MPos `(0,0,0)`, no active job/recovery, no reset needed, and both home and work reference unverified. The running executable path independently resolved to the new release's C++ binary.
 

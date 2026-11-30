@@ -1,4 +1,5 @@
-# Commissioned machine-coordinate envelope for the Genmitsu 4040-PRO on cncpi.
+# Commissioning evidence for one Genmitsu 4040-PRO in the lab.
+# For another installation, start with the unverified Genmitsu reference profile.
 # Home is left/front/top after pull-off. X430 leaves 5 mm to the last
 # completed commissioning point at X435. See the Genmitsu lab notes.
 [machine]
