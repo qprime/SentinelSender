@@ -77,3 +77,11 @@ On 2026-11-23 and 2026-11-24, the operator supervised spindle-off travel on the 
 Sender's [lab profile](deploy/pi/commissioning-window.toml) sets machine-coordinate bounds of X 0 to +430 mm, Y 0 to +400 mm, and Z −75 to 0 mm. The X working limit leaves 5 mm to the last completed commissioning point at X435. GRBL's configured X/Y travel is 400 mm per axis, and its configured Z travel is 80 mm. Firmware hard limits are on and firmware soft limits are off.
 
 Sender preflights the entire staged G-code program against the installed profile's verified XYZ travel envelope before sending the first program block. The same envelope applies to generated jog and recovery moves. See the [run contract](docs/contracts/commands.md#execution-evidence).
+
+## Copyright
+
+Copyright © 2026 Stephen S. Quinlan. All rights reserved.
+
+The original SentinelSender code and documentation are provided for portfolio and review purposes. For permission to reuse this material, contact the copyright holder.
+
+The `policy/` directory includes material from [cpp-policy-compiler](https://github.com/qprime/cpp-policy-compiler) under its [Apache 2.0 license](https://github.com/qprime/cpp-policy-compiler/blob/50c974060401916ad8a3dacc658496fb2295f453/LICENSE).
